@@ -5,6 +5,7 @@ From the repo root:
     py -3 -m streamlit run website/app.py
 """
 
+import html
 import json
 import math
 import sys
@@ -19,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from phase2.preprocessing import ALL_COLUMNS, CALCULATED_COLUMNS, CATEGORY_COLUMNS, load_splits
+from website.auth import sign_in, sign_up
 
 SCHEMA_PATH = ROOT / "data" / "processed" / "input_schema.json"
 SUMMARY_PATH = ROOT / "phase2" / "results" / "summary.json"
@@ -26,6 +28,7 @@ EXAMPLES_PATH = ROOT / "phase2" / "results" / "example_visits.json"
 APP_MODEL_PATH = ROOT / "phase2" / "models" / "app_pipeline.joblib"
 FULL_MODEL_PATH = ROOT / "phase2" / "models" / "full_pipeline.joblib"
 RESULTS = ROOT / "phase2" / "results"
+USERS_PATH = ROOT / "website" / "users.json"
 
 SLICES = pd.read_csv(RESULTS / "error_slices.csv")
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -224,6 +227,24 @@ button[data-testid="stBaseButton-primary"] p { font-weight: 700; }
 div[data-baseweb="select"] > div, div[data-baseweb="input"], [data-testid="stNumberInputContainer"] { border-radius: 14px; overflow: hidden; }
 [data-testid="stExpander"] details { border-radius: 22px; border-color: var(--line); background: var(--card); }
 
+/* Sign in and sign up */
+.auth { padding-top: 3rem; }
+.perk { display: flex; gap: .8rem; align-items: center; margin: .8rem 0; color: #D4D4D8; animation: rise .5s ease-out backwards; }
+.perk span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; flex: none;
+  background: rgba(237, 180, 240, .12); border: 1px solid rgba(237, 180, 240, .25); font-size: 1.2rem; }
+.perk:nth-of-type(1) { animation-delay: .35s; }
+.perk:nth-of-type(2) { animation-delay: .5s; }
+.perk:nth-of-type(3) { animation-delay: .65s; }
+[data-testid="stForm"] { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 1.4rem 1.4rem .8rem;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, .25); animation: rise .6s ease-out .2s backwards; }
+button[data-testid="stBaseButton-primaryFormSubmit"] { background: var(--pink); color: #1C1C1E; border: none; border-radius: 999px;
+  font-weight: 700; box-shadow: 0 10px 30px rgba(237, 180, 240, .22); transition: transform .15s ease; }
+button[data-testid="stBaseButton-primaryFormSubmit"]:hover { transform: translateY(-2px); background: var(--pink); color: #1C1C1E; }
+button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
+.who { display: inline-flex; align-items: center; gap: .5rem; padding: .4rem .9rem; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .04); color: #D4D4D8; font-size: .9rem; animation: fade .6s ease-out backwards; }
+.who i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+
 /* Result cards */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 1.2rem 1.4rem; margin: .8rem 0;
   box-shadow: 0 20px 40px rgba(0, 0, 0, .25); animation: rise .55s ease-out backwards; transition: transform .2s ease, border-color .2s ease; }
@@ -295,6 +316,7 @@ div[data-baseweb="select"] > div, div[data-baseweb="input"], [data-testid="stNum
   .art { height: 340px; }
   .sticker, .spinner { scale: .78; }
   .p1 { display: none; }
+  .auth { padding-top: .5rem; }
   .slice { grid-template-columns: 110px 1fr; }
   .slice small { grid-column: 2; }
 }
@@ -368,7 +390,58 @@ st.set_page_config(page_title="Buying behavior", page_icon="🛒", layout="cente
 blank_state()
 
 st.markdown(STYLE, unsafe_allow_html=True)
-TICKER = ["Product time", "Month", "Product pages", "Visitor type", "Traffic type", "Page value",
+
+
+def auth_page() -> None:
+    """Sign in or sign up. A successful one stores the name in the session and reruns into the main page."""
+    info, forms = st.columns([1.1, 1], gap="large")
+    info.markdown(
+        '<div class="auth"><span class="tag"><i></i>Buying behavior prediction</span>'
+        '<div class="h1">Sign in to <span class="grad">score visits.</span></div>'
+        '<div class="lead">Create a free account to try the model on any shop visit.</div>'
+        '<div class="perk"><span>🎯</span>Score a visit in one click</div>'
+        '<div class="perk"><span>🔍</span>See which answers moved the score</div>'
+        f'<div class="perk"><span>📊</span>Check how the models did on {SUMMARY["test_rows"]:,} new visits</div></div>',
+        unsafe_allow_html=True,
+    )
+    with forms:
+        st.markdown('<div class="auth"></div>', unsafe_allow_html=True)
+        old_user, new_user = st.tabs(["Sign in", "Sign up"])
+        with old_user, st.form("sign_in"):
+            username = st.text_input("Username", key="in_user", autocomplete="username")
+            password = st.text_input("Password", type="password", key="in_password", autocomplete="current-password")
+            if st.form_submit_button("Sign in", type="primary", use_container_width=True):
+                name = sign_in(USERS_PATH, username, password)
+                if name:
+                    st.session_state["user"] = name
+                    st.rerun()
+                st.error("Wrong username or password.")
+        with new_user, st.form("sign_up"):
+            username = st.text_input("Username", key="up_user", autocomplete="username",
+                                     help="3 to 30 letters, numbers, dots, or underscores.")
+            password = st.text_input("Password", type="password", key="up_password", autocomplete="new-password",
+                                     help="At least 8 characters.")
+            confirm = st.text_input("Confirm password", type="password", key="up_confirm", autocomplete="new-password")
+            if st.form_submit_button("Create account", type="primary", use_container_width=True):
+                error = sign_up(USERS_PATH, username, password, confirm)
+                if error:
+                    st.error(error)
+                else:
+                    st.session_state["user"] = username.strip()
+                    st.rerun()
+
+
+if "user" not in st.session_state:
+    auth_page()
+    st.stop()
+
+who, leave = st.columns([5, 1])
+who.markdown(f'<span class="who"><i></i>Signed in as <b>{html.escape(st.session_state["user"])}</b></span>', unsafe_allow_html=True)
+if leave.button("Sign out", use_container_width=True):
+    del st.session_state["user"]
+    st.rerun()
+
+TICKER =["Product time", "Month", "Product pages", "Visitor type", "Traffic type", "Page value",
           "Bounce rate", "Exit rate", "Special day", "Weekend", "Administrative pages"]
 DOTS = ["#F2765A", "#F2C14E", "#8EA2F0", "#5CD49A", "#EDB4F0"]
 ticker = "".join(f'<span>{word}</span><i style="background:{DOTS[i % len(DOTS)]}"></i>' for i, word in enumerate(TICKER))
