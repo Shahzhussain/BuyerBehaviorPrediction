@@ -392,171 +392,6 @@ blank_state()
 st.markdown(STYLE, unsafe_allow_html=True)
 
 
-def auth_page() -> None:
-    """Sign in or sign up. A successful one stores the name in the session and reruns into the main page."""
-    info, forms = st.columns([1.1, 1], gap="large")
-    info.markdown(
-        '<div class="auth"><span class="tag"><i></i>Buying behavior prediction</span>'
-        '<div class="h1">Sign in to <span class="grad">score visits.</span></div>'
-        '<div class="lead">Create a free account to try the model on any shop visit.</div>'
-        '<div class="perk"><span>🎯</span>Score a visit in one click</div>'
-        '<div class="perk"><span>🔍</span>See which answers moved the score</div>'
-        f'<div class="perk"><span>📊</span>Check how the models did on {SUMMARY["test_rows"]:,} new visits</div></div>',
-        unsafe_allow_html=True,
-    )
-    with forms:
-        st.markdown('<div class="auth"></div>', unsafe_allow_html=True)
-        old_user, new_user = st.tabs(["Sign in", "Sign up"])
-        with old_user, st.form("sign_in"):
-            username = st.text_input("Username", key="in_user", autocomplete="username")
-            password = st.text_input("Password", type="password", key="in_password", autocomplete="current-password")
-            if st.form_submit_button("Sign in", type="primary", use_container_width=True):
-                name = sign_in(USERS_PATH, username, password)
-                if name:
-                    st.session_state["user"] = name
-                    st.rerun()
-                st.error("Wrong username or password.")
-        with new_user, st.form("sign_up"):
-            username = st.text_input("Username", key="up_user", autocomplete="username",
-                                     help="3 to 30 letters, numbers, dots, or underscores.")
-            password = st.text_input("Password", type="password", key="up_password", autocomplete="new-password",
-                                     help="At least 8 characters.")
-            confirm = st.text_input("Confirm password", type="password", key="up_confirm", autocomplete="new-password")
-            if st.form_submit_button("Create account", type="primary", use_container_width=True):
-                error = sign_up(USERS_PATH, username, password, confirm)
-                if error:
-                    st.error(error)
-                else:
-                    st.session_state["user"] = username.strip()
-                    st.rerun()
-
-
-if "user" not in st.session_state:
-    auth_page()
-    st.stop()
-
-who, leave = st.columns([5, 1])
-who.markdown(f'<span class="who"><i></i>Signed in as <b>{html.escape(st.session_state["user"])}</b></span>', unsafe_allow_html=True)
-if leave.button("Sign out", use_container_width=True):
-    del st.session_state["user"]
-    st.rerun()
-
-TICKER =["Product time", "Month", "Product pages", "Visitor type", "Traffic type", "Page value",
-          "Bounce rate", "Exit rate", "Special day", "Weekend", "Administrative pages"]
-DOTS = ["#F2765A", "#F2C14E", "#8EA2F0", "#5CD49A", "#EDB4F0"]
-ticker = "".join(f'<span>{word}</span><i style="background:{DOTS[i % len(DOTS)]}"></i>' for i, word in enumerate(TICKER))
-st.markdown(
-    '<div class="progress" aria-hidden="true"></div>'
-    '<div class="hero"><div>'
-    f'<span class="tag"><i></i>UCI Online Shoppers · {SUMMARY["train_rows"] + SUMMARY["test_rows"]:,} real visits</span>'
-    '<div class="h1">Will this visit end in a <span class="grad">purchase?</span></div>'
-    '<div class="lead">Describe one visit to an online shop. A model trained on a year of real sessions '
-    "estimates the chance it ends in a purchase, and shows which answers moved it.</div></div>"
-    '<div class="art" aria-hidden="true"><div class="blob"></div>'
-    '<div class="spinner"><svg viewBox="0 0 100 100"><defs><path id="ring" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0"/></defs>'
-    '<text><textPath href="#ring" textLength="228" lengthAdjust="spacing">SCORE A VISIT • SEE WHY •</textPath></text></svg>'
-    '<div class="core">🛒</div></div>'
-    f'<div class="sticker s1"><span>🛍️</span><b>{SUMMARY["positive_rate_train"]:.1%}</b><small>of visits end in a purchase</small></div>'
-    f'<div class="sticker s2"><span>🎯</span><b>F1 {SUMMARY["full_model"]["test"]["f1"]:.2f}</b><small>best model on new visits</small></div>'
-    # Phase 1 EDA: November holds 39.8% of all buyers.
-    '<div class="sticker s3"><span>🗓️</span><b>November</b><small>holds 40% of all buyers</small></div>'
-    '<span class="pin p1">5 models</span><span class="pin p2">2 feature sets</span><span class="pin p3"><i></i>Live</span>'
-    "</div></div>"
-    f'<div class="marquee" aria-hidden="true"><div class="run">{ticker}{ticker}</div></div>'
-    '<div class="statement">Tell the model about <span class="hl">one visit</span>, it estimates '
-    '<span class="hl">the chance of a purchase</span>, then shows <span class="hl">which answers</span> moved it.</div>'
-    '<div class="eyebrow">THE VISIT</div><div class="h2">Describe the <span class="grad">visit.</span></div>',
-    unsafe_allow_html=True,
-)
-
-left, right = st.columns(2)
-if left.button("Example: typical non-buyer", use_container_width=True):
-    apply_example("likely_non_buyer")
-    st.rerun()
-if right.button("Example: typical buyer", use_container_width=True):
-    apply_example("likely_buyer")
-    st.rerun()
-
-form_left, form_right = st.columns(2)
-
-with form_left:
-    st.selectbox("Month", SCHEMA["Month"]["allowed_values"], key="Month")
-    st.selectbox("Visitor type", SCHEMA["VisitorType"]["allowed_values"], key="VisitorType")
-    st.selectbox("Weekend", [0, 1], format_func=lambda value: "Weekend" if value == 1 else "Weekday", key="Weekend")
-    st.selectbox("Special day score", SCHEMA["SpecialDay"]["allowed_values"], key="SpecialDay")
-    st.number_input("Administrative pages", min_value=0.0, max_value=float(SCHEMA["Administrative"]["max"]), step=1.0, key="Administrative")
-    st.number_input("Administrative time (seconds)", min_value=0.0, max_value=float(SCHEMA["Administrative_Duration"]["max"]), step=1.0, key="Administrative_Duration")
-    st.number_input("Informational pages", min_value=0.0, max_value=float(SCHEMA["Informational"]["max"]), step=1.0, key="Informational")
-    st.number_input("Informational time (seconds)", min_value=0.0, max_value=float(SCHEMA["Informational_Duration"]["max"]), step=1.0, key="Informational_Duration")
-
-with form_right:
-    st.number_input("Product pages", min_value=0.0, max_value=float(SCHEMA["ProductRelated"]["max"]), step=1.0, key="ProductRelated")
-    st.number_input("Product time (seconds)", min_value=0.0, max_value=float(SCHEMA["ProductRelated_Duration"]["max"]), step=1.0, key="ProductRelated_Duration")
-    st.selectbox("Operating system code", SCHEMA["OperatingSystems"]["allowed_values"], key="OperatingSystems")
-    st.selectbox("Browser code", SCHEMA["Browser"]["allowed_values"], key="Browser")
-    st.selectbox("Region code", SCHEMA["Region"]["allowed_values"], key="Region")
-    st.selectbox("Traffic type code", SCHEMA["TrafficType"]["allowed_values"], key="TrafficType")
-
-use_analytics = st.checkbox(
-    "I have bounce rate, exit rate, and page value from the shop's analytics",
-    key="use_analytics",
-)
-st.caption("These three numbers are calculated from the visit. They are optional. Turning them on uses the second model.")
-# Always drawn, greyed out when off: Streamlit drops the values of widgets that are not drawn,
-# which made an example's analytics values revert to the previous visit's.
-analytics_left, analytics_mid, analytics_right = st.columns(3)
-analytics_left.number_input("Bounce rate", min_value=0.0, max_value=float(SCHEMA["BounceRates"]["max"]), step=0.001, format="%.4f", key="BounceRates", disabled=not use_analytics)
-analytics_mid.number_input("Exit rate", min_value=0.0, max_value=float(SCHEMA["ExitRates"]["max"]), step=0.001, format="%.4f", key="ExitRates", disabled=not use_analytics)
-analytics_right.number_input("Page value", min_value=0.0, max_value=float(SCHEMA["PageValues"]["max"]), step=0.1, key="PageValues", disabled=not use_analytics)
-
-if st.button("Score this visit", type="primary"):
-    result = score_row(use_analytics)
-    card, probability, flagged = result["card"], result["probability"], result["flagged"]
-    cutoff, test = card["threshold"], card["test"]
-    badge = '<span class="badge yes">Likely purchase</span>' if flagged else '<span class="badge no">Unlikely purchase</span>'
-    st.markdown(
-        '<div class="eyebrow">THE RESULT</div>'
-        f'<div class="card verdict">{gauge_html(probability, cutoff, flagged)}<div class="text">{badge}'
-        f'<div class="headline">{probability:.1%} chance this visit ends in a purchase</div>'
-        f'<div class="hint">{card["display_name"]} flags a visit at {cutoff:.0%} or more (the white tick). '
-        f'This visit is {abs(probability - cutoff) * 100:.1f} points {"above" if flagged else "below"} that line.</div>'
-        "</div></div>",
-        unsafe_allow_html=True,
-    )
-
-    columns = ALL_COLUMNS if use_analytics else [column for column in ALL_COLUMNS if column not in CALCULATED_COLUMNS]
-    drivers, typical = explain(result, columns), typical_visit()
-    top = max((abs(moved) for _, moved in drivers), default=0) or 1
-    rows = "".join(
-        f'<div class="driver" style="animation-delay:{0.15 + 0.1 * i:.2f}s"><div><b>{LABELS[column]}</b>'
-        f'<small>this visit {show_value(column, result["frame"].at[0, column])} · typical {show_value(column, typical[column])}</small></div>'
-        f'<div class="track"><div class="bar {"up" if moved > 0 else "down"}" '
-        f'style="width:{abs(moved) / top * 100:.0f}%;animation-delay:{0.25 + 0.1 * i:.2f}s"></div></div>'
-        f'<div class="delta {"up" if moved > 0 else "down"}">{moved * 100:+.1f} pts</div></div>'
-        for i, (column, moved) in enumerate(drivers)
-    ) or '<div class="hint">Every answer matches a typical visit, so no single answer moves the score.</div>'
-    st.markdown(
-        '<div class="card" style="animation-delay:.1s"><div class="title">Why this score</div>'
-        "<div class=\"hint\">Each row puts back a typical visit's value for one answer and shows how far the chance moves. "
-        "Green pushed this visit toward buying, red pushed it away. The model weighs all answers together, "
-        f"so the rows do not add up to the score.</div>{rows}</div>",
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        '<div class="card" style="animation-delay:.2s"><div class="title">How far to trust it</div>'
-        f'<div class="hint">Measured on {SUMMARY["test_rows"]:,} test visits the model never saw while training.</div>'
-        f'<div class="stats"><div class="stat"><b class="num" style="--n:{test["precision"] * 100:.0f}" data-pre="" '
-        f'data-suf=" in 100"></b>visits it flagged really bought</div>'
-        f'<div class="stat" style="animation-delay:.1s"><b class="num" style="--n:{test["recall"] * 100:.0f}" data-pre="" '
-        f'data-suf=" in 100"></b>real buyers it caught</div>'
-        # shortcut: the counter shows "0." + two digits, so an AUC of exactly 1.0 would read 0.100; fine for 0.77 and 0.93.
-        f'<div class="stat" style="animation-delay:.2s"><b class="num two" style="--n:{test["roc_auc"] * 100:.0f}" '
-        f'data-pre="0." data-suf=""></b>ROC AUC: 1.0 is perfect, 0.5 is guessing</div>'
-        "</div></div>",
-        unsafe_allow_html=True,
-    )
-
 CHARTS = {
     "Confusion matrices": ("04_confusion_matrices.png", "Test-set counts of caught buyers, missed buyers, and false alarms for both models."),
     "Model comparison": ("04_cv_comparison.png", "Precision, recall, and F1 of every model on the 5 training folds, form columns only."),
@@ -602,46 +437,222 @@ def slices_html(name: str) -> str:
     )
 
 
-st.markdown(
-    '<div class="eyebrow">THE EVIDENCE</div><div class="h2">How the models did on <span class="grad">new visits.</span></div>',
-    unsafe_allow_html=True,
-)
-with st.expander("📊 Open the full test-set report"):
-    app_card, full_card = SUMMARY["app_model"], SUMMARY["full_model"]
-    overview, struggles, charts, words = st.tabs(["Overview", "Where it struggles", "Charts", "In words"])
-    with overview:
+def front_page() -> None:
+    """Sign in, sign up, or continue as a guest. Arriving here always signs the visitor out,
+    so pressing Back from the predict page means logging in again."""
+    st.session_state.pop("user", None)
+    info, forms = st.columns([1.1, 1], gap="large")
+    info.markdown(
+        '<div class="auth"><span class="tag"><i></i>Buying behavior prediction</span>'
+        '<div class="h1">Sign in to <span class="grad">score visits.</span></div>'
+        '<div class="lead">Create a free account to try the model on any shop visit.</div>'
+        '<div class="perk"><span>🎯</span>Score a visit in one click</div>'
+        '<div class="perk"><span>🔍</span>See which answers moved the score</div>'
+        f'<div class="perk"><span>📊</span>Check how the models did on {SUMMARY["test_rows"]:,} new visits</div></div>',
+        unsafe_allow_html=True,
+    )
+    with forms:
+        st.markdown('<div class="auth"></div>', unsafe_allow_html=True)
+        old_user, new_user = st.tabs(["Sign in", "Sign up"])
+        with old_user, st.form("sign_in"):
+            username = st.text_input("Username", key="in_user", autocomplete="username")
+            password = st.text_input("Password", type="password", key="in_password", autocomplete="current-password")
+            if st.form_submit_button("Sign in", type="primary", use_container_width=True):
+                name = sign_in(USERS_PATH, username, password)
+                if name:
+                    st.session_state["user"] = name
+                    st.switch_page(PREDICT)
+                st.error("Wrong username or password.")
+        with new_user, st.form("sign_up"):
+            username = st.text_input("Username", key="up_user", autocomplete="username",
+                                     help="3 to 30 letters, numbers, dots, or underscores.")
+            password = st.text_input("Password", type="password", key="up_password", autocomplete="new-password",
+                                     help="At least 8 characters.")
+            confirm = st.text_input("Confirm password", type="password", key="up_confirm", autocomplete="new-password")
+            if st.form_submit_button("Create account", type="primary", use_container_width=True):
+                error = sign_up(USERS_PATH, username, password, confirm)
+                if error:
+                    st.error(error)
+                else:
+                    st.session_state["user"] = username.strip()
+                    st.switch_page(PREDICT)
+        if st.button("Continue as guest", use_container_width=True):
+            st.session_state["user"] = None  # None marks a guest
+            st.switch_page(PREDICT)
+
+
+def predict_page() -> None:
+    if "user" not in st.session_state:  # opened directly, refreshed, or signed out
+        st.switch_page(FRONT)
+    user = st.session_state["user"]
+    who, leave = st.columns([5, 1])
+    label = "Browsing as a <b>guest</b>" if user is None else f"Signed in as <b>{html.escape(user)}</b>"
+    who.markdown(f'<span class="who"><i></i>{label}</span>', unsafe_allow_html=True)
+    if leave.button("Sign in" if user is None else "Sign out", use_container_width=True):
+        st.switch_page(FRONT)  # the front page signs the visitor out
+
+    TICKER = ["Product time", "Month", "Product pages", "Visitor type", "Traffic type", "Page value",
+              "Bounce rate", "Exit rate", "Special day", "Weekend", "Administrative pages"]
+    DOTS = ["#F2765A", "#F2C14E", "#8EA2F0", "#5CD49A", "#EDB4F0"]
+    ticker = "".join(f'<span>{word}</span><i style="background:{DOTS[i % len(DOTS)]}"></i>' for i, word in enumerate(TICKER))
+    st.markdown(
+        '<div class="progress" aria-hidden="true"></div>'
+        '<div class="hero"><div>'
+        f'<span class="tag"><i></i>UCI Online Shoppers · {SUMMARY["train_rows"] + SUMMARY["test_rows"]:,} real visits</span>'
+        '<div class="h1">Will this visit end in a <span class="grad">purchase?</span></div>'
+        '<div class="lead">Describe one visit to an online shop. A model trained on a year of real sessions '
+        "estimates the chance it ends in a purchase, and shows which answers moved it.</div></div>"
+        '<div class="art" aria-hidden="true"><div class="blob"></div>'
+        '<div class="spinner"><svg viewBox="0 0 100 100"><defs><path id="ring" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0"/></defs>'
+        '<text><textPath href="#ring" textLength="228" lengthAdjust="spacing">SCORE A VISIT • SEE WHY •</textPath></text></svg>'
+        '<div class="core">🛒</div></div>'
+        f'<div class="sticker s1"><span>🛍️</span><b>{SUMMARY["positive_rate_train"]:.1%}</b><small>of visits end in a purchase</small></div>'
+        f'<div class="sticker s2"><span>🎯</span><b>F1 {SUMMARY["full_model"]["test"]["f1"]:.2f}</b><small>best model on new visits</small></div>'
+        # Phase 1 EDA: November holds 39.8% of all buyers.
+        '<div class="sticker s3"><span>🗓️</span><b>November</b><small>holds 40% of all buyers</small></div>'
+        '<span class="pin p1">5 models</span><span class="pin p2">2 feature sets</span><span class="pin p3"><i></i>Live</span>'
+        "</div></div>"
+        f'<div class="marquee" aria-hidden="true"><div class="run">{ticker}{ticker}</div></div>'
+        '<div class="statement">Tell the model about <span class="hl">one visit</span>, it estimates '
+        '<span class="hl">the chance of a purchase</span>, then shows <span class="hl">which answers</span> moved it.</div>'
+        '<div class="eyebrow">THE VISIT</div><div class="h2">Describe the <span class="grad">visit.</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    left, right = st.columns(2)
+    if left.button("Example: typical non-buyer", use_container_width=True):
+        apply_example("likely_non_buyer")
+        st.rerun()
+    if right.button("Example: typical buyer", use_container_width=True):
+        apply_example("likely_buyer")
+        st.rerun()
+
+    form_left, form_right = st.columns(2)
+
+    with form_left:
+        st.selectbox("Month", SCHEMA["Month"]["allowed_values"], key="Month")
+        st.selectbox("Visitor type", SCHEMA["VisitorType"]["allowed_values"], key="VisitorType")
+        st.selectbox("Weekend", [0, 1], format_func=lambda value: "Weekend" if value == 1 else "Weekday", key="Weekend")
+        st.selectbox("Special day score", SCHEMA["SpecialDay"]["allowed_values"], key="SpecialDay")
+        st.number_input("Administrative pages", min_value=0.0, max_value=float(SCHEMA["Administrative"]["max"]), step=1.0, key="Administrative")
+        st.number_input("Administrative time (seconds)", min_value=0.0, max_value=float(SCHEMA["Administrative_Duration"]["max"]), step=1.0, key="Administrative_Duration")
+        st.number_input("Informational pages", min_value=0.0, max_value=float(SCHEMA["Informational"]["max"]), step=1.0, key="Informational")
+        st.number_input("Informational time (seconds)", min_value=0.0, max_value=float(SCHEMA["Informational_Duration"]["max"]), step=1.0, key="Informational_Duration")
+
+    with form_right:
+        st.number_input("Product pages", min_value=0.0, max_value=float(SCHEMA["ProductRelated"]["max"]), step=1.0, key="ProductRelated")
+        st.number_input("Product time (seconds)", min_value=0.0, max_value=float(SCHEMA["ProductRelated_Duration"]["max"]), step=1.0, key="ProductRelated_Duration")
+        st.selectbox("Operating system code", SCHEMA["OperatingSystems"]["allowed_values"], key="OperatingSystems")
+        st.selectbox("Browser code", SCHEMA["Browser"]["allowed_values"], key="Browser")
+        st.selectbox("Region code", SCHEMA["Region"]["allowed_values"], key="Region")
+        st.selectbox("Traffic type code", SCHEMA["TrafficType"]["allowed_values"], key="TrafficType")
+
+    use_analytics = st.checkbox(
+        "I have bounce rate, exit rate, and page value from the shop's analytics",
+        key="use_analytics",
+    )
+    st.caption("These three numbers are calculated from the visit. They are optional. Turning them on uses the second model.")
+    # Always drawn, greyed out when off: Streamlit drops the values of widgets that are not drawn,
+    # which made an example's analytics values revert to the previous visit's.
+    analytics_left, analytics_mid, analytics_right = st.columns(3)
+    analytics_left.number_input("Bounce rate", min_value=0.0, max_value=float(SCHEMA["BounceRates"]["max"]), step=0.001, format="%.4f", key="BounceRates", disabled=not use_analytics)
+    analytics_mid.number_input("Exit rate", min_value=0.0, max_value=float(SCHEMA["ExitRates"]["max"]), step=0.001, format="%.4f", key="ExitRates", disabled=not use_analytics)
+    analytics_right.number_input("Page value", min_value=0.0, max_value=float(SCHEMA["PageValues"]["max"]), step=0.1, key="PageValues", disabled=not use_analytics)
+
+    if st.button("Score this visit", type="primary"):
+        result = score_row(use_analytics)
+        card, probability, flagged = result["card"], result["probability"], result["flagged"]
+        cutoff, test = card["threshold"], card["test"]
+        badge = '<span class="badge yes">Likely purchase</span>' if flagged else '<span class="badge no">Unlikely purchase</span>'
         st.markdown(
-            f'<div class="hint">{SUMMARY["test_rows"]:,} visits the models never saw while training, '
-            f'{SUMMARY["test_buyers"]} of them buyers. F1 balances catching buyers against false alarms.</div>'
-            '<div class="models">'
-            + model_html("Always says no", f'Baseline. {SUMMARY["majority_accuracy"]:.0%} accurate, yet finds 0 buyers.',
-                         {"f1": 0.0, "precision": 0.0, "recall": 0.0, "roc_auc": 0.5})
-            + model_html(app_card["display_name"], "Form only. The website's default model.", app_card["test"], delay=0.1)
-            + model_html(full_card["display_name"], "With the 3 analytics values.", full_card["test"], best=True, delay=0.2)
-            + '</div><div class="cms">'
-            + confusion_html(f'Form only, cutoff {app_card["threshold"]:.2f}', app_card["test"])
-            + confusion_html(f'With analytics, cutoff {full_card["threshold"]:.2f}', full_card["test"])
-            + "</div>",
+            '<div class="eyebrow">THE RESULT</div>'
+            f'<div class="card verdict">{gauge_html(probability, cutoff, flagged)}<div class="text">{badge}'
+            f'<div class="headline">{probability:.1%} chance this visit ends in a purchase</div>'
+            f'<div class="hint">{card["display_name"]} flags a visit at {cutoff:.0%} or more (the white tick). '
+            f'This visit is {abs(probability - cutoff) * 100:.1f} points {"above" if flagged else "below"} that line.</div>'
+            "</div></div>",
             unsafe_allow_html=True,
         )
-    with struggles:
-        zero, positive = (SLICES[SLICES["group"] == group].iloc[0] for group in ("PageValues = 0", "PageValues > 0"))
+
+        columns = ALL_COLUMNS if use_analytics else [column for column in ALL_COLUMNS if column not in CALCULATED_COLUMNS]
+        drivers, typical = explain(result, columns), typical_visit()
+        top = max((abs(moved) for _, moved in drivers), default=0) or 1
+        rows = "".join(
+            f'<div class="driver" style="animation-delay:{0.15 + 0.1 * i:.2f}s"><div><b>{LABELS[column]}</b>'
+            f'<small>this visit {show_value(column, result["frame"].at[0, column])} · typical {show_value(column, typical[column])}</small></div>'
+            f'<div class="track"><div class="bar {"up" if moved > 0 else "down"}" '
+            f'style="width:{abs(moved) / top * 100:.0f}%;animation-delay:{0.25 + 0.1 * i:.2f}s"></div></div>'
+            f'<div class="delta {"up" if moved > 0 else "down"}">{moved * 100:+.1f} pts</div></div>'
+            for i, (column, moved) in enumerate(drivers)
+        ) or '<div class="hint">Every answer matches a typical visit, so no single answer moves the score.</div>'
         st.markdown(
-            '<div class="hint">How many buyers the form-only model catches in each group of test visits. '
-            "Faded rows have fewer than 20 buyers, too few to trust.</div>"
-            f'<div class="title">By month</div>{slices_html("Month")}'
-            f'<div class="title">By visitor type</div>{slices_html("VisitorType")}'
-            f'<div class="title">By product pages viewed</div>{slices_html("ProductRelated")}'
-            '<div class="card"><div class="title">Where the false alarms come from</div>'
-            f'<div class="hint">When PageValues is 0, a flag is right only {zero.precision:.0%} of the time '
-            f"({zero.flagged:,} flags). When PageValues is above 0, it is right {positive.precision:.0%} of the time. "
-            "The form-only model cannot see PageValues, so most of its false alarms are in the first group.</div></div>",
+            '<div class="card" style="animation-delay:.1s"><div class="title">Why this score</div>'
+            "<div class=\"hint\">Each row puts back a typical visit's value for one answer and shows how far the chance moves. "
+            "Green pushed this visit toward buying, red pushed it away. The model weighs all answers together, "
+            f"so the rows do not add up to the score.</div>{rows}</div>",
             unsafe_allow_html=True,
         )
-    with charts:
-        choice = st.radio("Chart", list(CHARTS), horizontal=True, label_visibility="collapsed")
-        file_name, note = CHARTS[choice]
-        st.image(str(RESULTS / file_name), caption=note, width="stretch", alt=note)
-    with words:
-        # The summary is one generated paragraph; a sentence per bullet reads better.
-        st.markdown("\n".join(f"- {sentence.strip()}." for sentence in SUMMARY["analysis"].rstrip(".").split(". ")))
+
+        st.markdown(
+            '<div class="card" style="animation-delay:.2s"><div class="title">How far to trust it</div>'
+            f'<div class="hint">Measured on {SUMMARY["test_rows"]:,} test visits the model never saw while training.</div>'
+            f'<div class="stats"><div class="stat"><b class="num" style="--n:{test["precision"] * 100:.0f}" data-pre="" '
+            f'data-suf=" in 100"></b>visits it flagged really bought</div>'
+            f'<div class="stat" style="animation-delay:.1s"><b class="num" style="--n:{test["recall"] * 100:.0f}" data-pre="" '
+            f'data-suf=" in 100"></b>real buyers it caught</div>'
+            # shortcut: the counter shows "0." + two digits, so an AUC of exactly 1.0 would read 0.100; fine for 0.77 and 0.93.
+            f'<div class="stat" style="animation-delay:.2s"><b class="num two" style="--n:{test["roc_auc"] * 100:.0f}" '
+            f'data-pre="0." data-suf=""></b>ROC AUC: 1.0 is perfect, 0.5 is guessing</div>'
+            "</div></div>",
+            unsafe_allow_html=True,
+        )
+
+    st.markdown(
+        '<div class="eyebrow">THE EVIDENCE</div><div class="h2">How the models did on <span class="grad">new visits.</span></div>',
+        unsafe_allow_html=True,
+    )
+    with st.expander("📊 Open the full test-set report"):
+        app_card, full_card = SUMMARY["app_model"], SUMMARY["full_model"]
+        overview, struggles, charts, words = st.tabs(["Overview", "Where it struggles", "Charts", "In words"])
+        with overview:
+            st.markdown(
+                f'<div class="hint">{SUMMARY["test_rows"]:,} visits the models never saw while training, '
+                f'{SUMMARY["test_buyers"]} of them buyers. F1 balances catching buyers against false alarms.</div>'
+                '<div class="models">'
+                + model_html("Always says no", f'Baseline. {SUMMARY["majority_accuracy"]:.0%} accurate, yet finds 0 buyers.',
+                             {"f1": 0.0, "precision": 0.0, "recall": 0.0, "roc_auc": 0.5})
+                + model_html(app_card["display_name"], "Form only. The website's default model.", app_card["test"], delay=0.1)
+                + model_html(full_card["display_name"], "With the 3 analytics values.", full_card["test"], best=True, delay=0.2)
+                + '</div><div class="cms">'
+                + confusion_html(f'Form only, cutoff {app_card["threshold"]:.2f}', app_card["test"])
+                + confusion_html(f'With analytics, cutoff {full_card["threshold"]:.2f}', full_card["test"])
+                + "</div>",
+                unsafe_allow_html=True,
+            )
+        with struggles:
+            zero, positive = (SLICES[SLICES["group"] == group].iloc[0] for group in ("PageValues = 0", "PageValues > 0"))
+            st.markdown(
+                '<div class="hint">How many buyers the form-only model catches in each group of test visits. '
+                "Faded rows have fewer than 20 buyers, too few to trust.</div>"
+                f'<div class="title">By month</div>{slices_html("Month")}'
+                f'<div class="title">By visitor type</div>{slices_html("VisitorType")}'
+                f'<div class="title">By product pages viewed</div>{slices_html("ProductRelated")}'
+                '<div class="card"><div class="title">Where the false alarms come from</div>'
+                f'<div class="hint">When PageValues is 0, a flag is right only {zero.precision:.0%} of the time '
+                f"({zero.flagged:,} flags). When PageValues is above 0, it is right {positive.precision:.0%} of the time. "
+                "The form-only model cannot see PageValues, so most of its false alarms are in the first group.</div></div>",
+                unsafe_allow_html=True,
+            )
+        with charts:
+            choice = st.radio("Chart", list(CHARTS), horizontal=True, label_visibility="collapsed")
+            file_name, note = CHARTS[choice]
+            st.image(str(RESULTS / file_name), caption=note, width="stretch", alt=note)
+        with words:
+            # The summary is one generated paragraph; a sentence per bullet reads better.
+            st.markdown("\n".join(f"- {sentence.strip()}." for sentence in SUMMARY["analysis"].rstrip(".").split(". ")))
+
+
+# Two real pages, so the browser's Back button returns to the front page (which signs the visitor out).
+FRONT = st.Page(front_page, title="Sign in", default=True)
+PREDICT = st.Page(predict_page, title="Predict", url_path="predict")
+st.navigation([FRONT, PREDICT], position="hidden").run()
