@@ -1,5 +1,7 @@
 """Score one shopper visit in the browser.
 
+Flow: sign in (or guest) -> home page -> score page (the form) -> result page (charts).
+
 From the repo root:
 
     py -3 -m streamlit run website/app.py
@@ -11,6 +13,7 @@ import math
 import sys
 from pathlib import Path
 
+import altair as alt
 import joblib
 import pandas as pd
 import streamlit as st
@@ -19,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from phase2.models import DISPLAY_NAMES, MODEL_ORDER
 from phase2.preprocessing import ALL_COLUMNS, CALCULATED_COLUMNS, CATEGORY_COLUMNS, load_splits
 from website.auth import sign_in, sign_up
 
@@ -38,43 +42,71 @@ APP_MODEL = joblib.load(APP_MODEL_PATH)
 FULL_MODEL = joblib.load(FULL_MODEL_PATH)
 
 
-def _number(column: str, fallback: float) -> float:
-    value = st.session_state.get(column, fallback)
+def _preset(**changes) -> dict:
+    """A sample visit: the real non-buyer example with some answers changed (the README's sample visits)."""
+    return {**EXAMPLES["likely_non_buyer"], **changes}
+
+
+# Starting points on the score page. The first two are real training visits; the rest are the README's samples.
+PRESETS = {
+    "likely_non_buyer": ("🙅", "Typical non-buyer", "A real March visit that did not buy", EXAMPLES["likely_non_buyer"]),
+    "likely_buyer": ("🛍️", "Typical buyer", "A real November visit that bought", EXAMPLES["likely_buyer"]),
+    "quick_bouncer": ("⚡", "Quick bouncer", "1 product page, 5 seconds, gone",
+                      _preset(Month="Mar", ProductRelated=1.0, ProductRelated_Duration=5.0, BounceRates=0.2, ExitRates=0.2, PageValues=0.0)),
+    "short_browse": ("👀", "Short browse", "5 pages in two minutes in May",
+                     _preset(Month="May", ProductRelated=5.0, ProductRelated_Duration=120.0, BounceRates=0.02, ExitRates=0.05, PageValues=0.0)),
+    "window_shopper": ("🪟", "Window shopper", "20 pages, 10 minutes, no page value",
+                       _preset(Month="Mar", ProductRelated=20.0, ProductRelated_Duration=600.0, BounceRates=0.01, ExitRates=0.03, PageValues=0.0)),
+    "engaged": ("🔁", "Engaged returner", "40 pages in December, 25 minutes",
+                _preset(Month="Dec", ProductRelated=40.0, ProductRelated_Duration=1500.0, Administrative=3.0,
+                        Administrative_Duration=80.0, BounceRates=0.005, ExitRates=0.02, PageValues=5.0)),
+    "new_november": ("✨", "New in November", "First visit, 30 pages, holiday season",
+                     _preset(Month="Nov", VisitorType="New_Visitor", ProductRelated=30.0, ProductRelated_Duration=1000.0,
+                             Administrative=2.0, Administrative_Duration=60.0, BounceRates=0.005, ExitRates=0.02, PageValues=15.0)),
+    "power": ("🎄", "Holiday power shopper", "80 pages, 50 minutes, high page value",
+              _preset(Month="Nov", VisitorType="New_Visitor", ProductRelated=80.0, ProductRelated_Duration=3000.0,
+                      Administrative=5.0, Administrative_Duration=200.0, Informational=2.0, Informational_Duration=60.0,
+                      BounceRates=0.0, ExitRates=0.01, PageValues=60.0)),
+}
+
+# The visit lives in session_state["visit"]. Widgets use "w_" keys, because Streamlit deletes a widget's state
+# when another page runs, and the form must come back as the user left it after viewing the result.
+VISIT, ANALYTICS, PICKED = "visit", "analytics", "picked"
+
+
+def _clean(column: str, value):
+    if column == "Weekend":
+        return int(value)
+    if column in CATEGORY_COLUMNS:
+        return str(value)
     return float(value)
 
 
-def _text(column: str, fallback: str) -> str:
-    return str(st.session_state.get(column, fallback))
-
-
-def apply_example(name: str) -> None:
-    """Copy a saved example into the form widgets."""
-    example = EXAMPLES[name]
+def load_preset(name: str) -> None:
+    values = PRESETS[name][3]
+    st.session_state[VISIT] = {column: _clean(column, values[column]) for column in ALL_COLUMNS}
+    st.session_state[ANALYTICS] = False
+    st.session_state[PICKED] = name
     for column in ALL_COLUMNS:
-        st.session_state[column] = example[column]
-    st.session_state["use_analytics"] = False
+        st.session_state[f"w_{column}"] = st.session_state[VISIT][column]
+    st.session_state["w_analytics"] = False
 
 
-def blank_state() -> None:
-    if "Month" in st.session_state:
-        return
-    apply_example("likely_non_buyer")
+def ensure_visit() -> None:
+    if VISIT not in st.session_state:
+        load_preset("likely_non_buyer")
 
 
-def build_row() -> pd.DataFrame:
-    row = {}
-    for column, info in SCHEMA.items():
-        if info["type"] == "category":
-            row[column] = _text(column, info["allowed_values"][0])
-        elif column == "Weekend":
-            row[column] = int(_number(column, 0))
-        else:
-            row[column] = float(_number(column, info.get("median", 0.0)))
-    return pd.DataFrame([row], columns=ALL_COLUMNS)
+def form_values() -> dict:
+    return {column: _clean(column, st.session_state[f"w_{column}"]) for column in ALL_COLUMNS}
 
 
-def score_row(use_analytics: bool) -> dict:
-    frame = build_row()
+def build_row(visit: dict) -> pd.DataFrame:
+    return pd.DataFrame([{column: visit[column] for column in ALL_COLUMNS}], columns=ALL_COLUMNS)
+
+
+def score_row(visit: dict, use_analytics: bool) -> dict:
+    frame = build_row(visit)
     if use_analytics:
         model = FULL_MODEL
         card = SUMMARY["full_model"]
@@ -311,7 +343,84 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
 .slice small { color: var(--muted); }
 .slice .bar.up { background: linear-gradient(90deg, var(--pink), var(--blue)); }
 
+/* Top bar */
+.brand { display: flex; align-items: center; gap: .6rem; font-weight: 800; letter-spacing: -.02em; font-size: 1.05rem; }
+.brand span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--pink); font-size: 1.05rem; }
+.st-key-topbar { padding: .45rem .7rem; margin-bottom: .6rem; border: 1px solid var(--line);
+  border-radius: 999px; background: rgba(28, 28, 30, .78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.st-key-topbar div.stButton > button { padding: .25rem .9rem; min-height: 2.2rem; }
+.st-key-topbar .who { animation: none; }
+.st-key-nav_here button { border-color: var(--pink) !important; color: var(--pink) !important; }
+
+/* Home: steps, KPIs, sections, final call to action */
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; margin: .6rem 0 1.4rem; }
+.step { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 1.2rem 1.3rem; animation: rise .55s ease-out backwards; }
+.step b { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; margin-bottom: .7rem;
+  background: rgba(237, 180, 240, .14); color: var(--pink); font-size: 1.1rem; }
+.step h4 { margin: 0 0 .3rem; font-size: 1.08rem; font-weight: 700; letter-spacing: -.01em; }
+.step p { margin: 0; color: var(--muted); font-size: .93rem; line-height: 1.5; }
+.step:nth-child(2) { animation-delay: .1s; }
+.step:nth-child(3) { animation-delay: .2s; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; margin: .6rem 0 1rem; }
+.kpi { background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 18px; padding: 1rem 1.1rem; animation: rise .5s ease-out backwards; }
+.kpi b { display: block; font-size: 1.9rem; font-weight: 800; letter-spacing: -.03em; }
+.kpi small { color: var(--muted); font-size: .86rem; line-height: 1.4; display: block; }
+.kpi:nth-child(1) b { color: var(--pink); } .kpi:nth-child(2) b { color: var(--yellow); }
+.kpi:nth-child(3) b { color: var(--green); } .kpi:nth-child(4) b { color: var(--blue); }
+.ctitle { font-size: 1.08rem; font-weight: 700; letter-spacing: -.01em; margin: .1rem 0 .15rem; }
+.cnote { color: var(--muted); font-size: .88rem; margin: 0 0 .4rem; line-height: 1.45; }
+[class*="st-key-chart_"], [class*="st-key-sec_"] { background: var(--card); border: 1px solid var(--line); border-radius: 22px;
+  padding: 1.1rem 1.3rem 1rem; box-shadow: 0 20px 40px rgba(0, 0, 0, .22); animation: rise .55s ease-out backwards; }
+.cta { position: relative; overflow: hidden; text-align: center; margin: 2.4rem 0 .6rem; padding: 2.6rem 1.5rem 1.4rem; border-radius: 28px;
+  background: radial-gradient(600px circle at 20% 0%, rgba(237, 180, 240, .35), transparent 60%),
+  radial-gradient(500px circle at 90% 100%, rgba(142, 162, 240, .3), transparent 60%), #252528; border: 1px solid rgba(237, 180, 240, .3); }
+.cta .h2 { margin-bottom: .5rem; }
+.cta p { color: #C9C9CF; max-width: 34rem; margin: 0 auto; line-height: 1.6; }
+[class*="st-key-cta_"] button { padding: .85rem 2.2rem !important; font-size: 1.08rem !important; }
+[class*="st-key-cta_"] button p { font-size: 1.08rem !important; }
+
+/* Score page */
+.stepper { display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 1.2rem; }
+.stepper span { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .85rem; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); font-size: .86rem; }
+.stepper span b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--track); color: #fff; font-size: .72rem; }
+.stepper span.on { color: #fff; border-color: rgba(237, 180, 240, .5); background: rgba(237, 180, 240, .08); }
+.stepper span.on b { background: var(--pink); color: #1C1C1E; }
+.sec-h { display: flex; gap: .8rem; align-items: center; margin-bottom: .5rem; }
+.sec-h .ic { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; flex: none; font-size: 1.2rem;
+  background: rgba(237, 180, 240, .12); border: 1px solid rgba(237, 180, 240, .25); }
+.sec-h b { display: block; font-size: 1.08rem; letter-spacing: -.01em; }
+.sec-h small { color: var(--muted); font-size: .86rem; }
+.sec-h .opt { margin-left: auto; font-size: .75rem; font-weight: 700; letter-spacing: .08em; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px; padding: .15rem .6rem; }
+[class*="st-key-ex_"] { position: relative; height: 100%; padding: .9rem 1rem; border-radius: 18px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .035); transition: transform .15s ease, border-color .15s ease, background .15s ease; cursor: pointer; }
+[class*="st-key-ex_"]:hover { transform: translateY(-3px); border-color: rgba(237, 180, 240, .45); background: rgba(237, 180, 240, .06); }
+[class*="st-key-ex_"] .exi { font-size: 1.5rem; line-height: 1; }
+[class*="st-key-ex_"] .ext { font-weight: 700; margin: .45rem 0 .15rem; letter-spacing: -.01em; }
+[class*="st-key-ex_"] .exb { color: var(--muted); font-size: .82rem; line-height: 1.35; }
+[class*="st-key-ex_"] .exs { display: none; position: absolute; top: .7rem; right: .7rem; font-size: .7rem; font-weight: 700;
+  padding: .12rem .5rem; border-radius: 999px; background: var(--pink); color: #1C1C1E; }
+/* The whole card is the button: the real button is stretched invisibly over it */
+[class*="st-key-ex_"] [data-testid="stElementContainer"]:has(div.stButton) { position: static; }
+[class*="st-key-ex_"] div.stButton { position: absolute; inset: 0; z-index: 3; }
+[class*="st-key-ex_"] div.stButton > button { width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.st-key-calc button { width: 100%; padding: .95rem 1rem !important; }
+.st-key-calc button p { font-size: 1.12rem !important; }
+.ready { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; justify-content: space-between; margin: 1.4rem 0 .5rem; }
+.ready b { font-size: 1.25rem; letter-spacing: -.02em; }
+.ready small { display: block; color: var(--muted); }
+
+/* Result page */
+.rank { display: inline-flex; gap: .4rem; align-items: center; margin-top: .4rem; padding: .3rem .8rem; border-radius: 999px;
+  background: rgba(142, 162, 240, .14); color: #C3CEFA; font-weight: 600; font-size: .88rem; animation: pop .5s ease-out .5s backwards; }
+.recap { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .3rem; }
+.recap span { background: rgba(255, 255, 255, .05); border: 1px solid var(--line); border-radius: 999px; padding: .22rem .7rem;
+  font-size: .82rem; color: #D4D4D8; }
+.recap span em { color: var(--muted); font-style: normal; margin-right: .3rem; }
+
 @media (max-width: 760px) {
+  .how, .kpis { grid-template-columns: 1fr 1fr; }
   .hero { grid-template-columns: 1fr; min-height: 0; }
   .art { height: 340px; }
   .sticker, .spinner { scale: .78; }
@@ -387,7 +496,7 @@ def gauge_html(probability: float, cutoff: float, flagged: bool) -> str:
 
 
 st.set_page_config(page_title="Buying behavior", page_icon="🛒", layout="centered")
-blank_state()
+ensure_visit()
 
 st.markdown(STYLE, unsafe_allow_html=True)
 
@@ -439,8 +548,9 @@ def slices_html(name: str) -> str:
 
 def front_page() -> None:
     """Sign in, sign up, or continue as a guest. Arriving here always signs the visitor out,
-    so pressing Back from the predict page means logging in again."""
+    so pressing Back from the home page means logging in again."""
     st.session_state.pop("user", None)
+    st.session_state["page"] = "front"
     info, forms = st.columns([1.1, 1], gap="large")
     info.markdown(
         '<div class="auth"><span class="tag"><i></i>Buying behavior prediction</span>'
@@ -457,11 +567,11 @@ def front_page() -> None:
         with old_user, st.form("sign_in"):
             username = st.text_input("Username", key="in_user", autocomplete="username")
             password = st.text_input("Password", type="password", key="in_password", autocomplete="current-password")
-            if st.form_submit_button("Sign in", type="primary", use_container_width=True):
+            if st.form_submit_button("Sign in", type="primary", width="stretch"):
                 name = sign_in(USERS_PATH, username, password)
                 if name:
                     st.session_state["user"] = name
-                    st.switch_page(PREDICT)
+                    st.switch_page(HOME)
                 st.error("Wrong username or password.")
         with new_user, st.form("sign_up"):
             username = st.text_input("Username", key="up_user", autocomplete="username",
@@ -469,148 +579,125 @@ def front_page() -> None:
             password = st.text_input("Password", type="password", key="up_password", autocomplete="new-password",
                                      help="At least 8 characters.")
             confirm = st.text_input("Confirm password", type="password", key="up_confirm", autocomplete="new-password")
-            if st.form_submit_button("Create account", type="primary", use_container_width=True):
+            if st.form_submit_button("Create account", type="primary", width="stretch"):
                 error = sign_up(USERS_PATH, username, password, confirm)
                 if error:
                     st.error(error)
                 else:
                     st.session_state["user"] = username.strip()
-                    st.switch_page(PREDICT)
-        if st.button("Continue as guest", use_container_width=True):
+                    st.switch_page(HOME)
+        if st.button("Continue as guest", width="stretch"):
             st.session_state["user"] = None  # None marks a guest
-            st.switch_page(PREDICT)
+            st.switch_page(HOME)
 
 
-def predict_page() -> None:
+MONTHS = SCHEMA["Month"]["allowed_values"]  # already in calendar order
+PINK, YELLOW, GREEN, BLUE, CORAL, DIM = "#EDB4F0", "#F2C14E", "#5CD49A", "#8EA2F0", "#F2765A", "#4A4A52"
+VISITOR_NAMES = {"New_Visitor": "New", "Returning_Visitor": "Returning", "Other": "Other"}
+
+
+@st.cache_data
+def cleaned_visits() -> pd.DataFrame:
+    return pd.read_csv(ROOT / "data" / "processed" / "cleaned_shoppers.csv")
+
+
+@st.cache_data
+def test_scores() -> pd.DataFrame:
+    """Both models' chances on the held-out test visits, for the "where this visit sits" chart."""
+    _, _, x_test, y_test = load_splits(ROOT)
+    return pd.DataFrame({
+        "app": APP_MODEL.predict_proba(x_test)[:, 1],
+        "full": FULL_MODEL.predict_proba(x_test)[:, 1],
+        "outcome": y_test.map({1: "Bought", 0: "Did not buy"}),
+    })
+
+
+def buying_rate(column: str, order: list | None = None) -> pd.DataFrame:
+    data = cleaned_visits()
+    rates = data.groupby(column)["Revenue"].agg(rate="mean", visits="size").reset_index()
+    rates[column] = rates[column].astype(str)
+    if order:
+        rates[column] = pd.Categorical(rates[column], categories=order, ordered=True)
+        rates = rates.sort_values(column)
+        rates[column] = rates[column].astype(str)
+    return rates
+
+
+def page_value_rates() -> pd.DataFrame:
+    """Phase 1 EDA buckets: PageValues = 0, then quarters of the nonzero values."""
+    data = cleaned_visits().copy()
+    nonzero = data["PageValues"] > 0
+    data["bucket"] = "Zero"
+    data.loc[nonzero, "bucket"] = pd.qcut(data.loc[nonzero, "PageValues"], 4, labels=["Low", "Medium", "High", "Top"]).astype(str)
+    rates = data.groupby("bucket")["Revenue"].agg(rate="mean", visits="size").reset_index()
+    rates["bucket"] = pd.Categorical(rates["bucket"], ["Zero", "Low", "Medium", "High", "Top"], ordered=True)
+    return rates.sort_values("bucket").assign(bucket=lambda frame: frame["bucket"].astype(str))
+
+
+def themed(chart, height: int = 260):
+    return (
+        chart.properties(height=height, background="transparent", padding={"top": 8, "left": 4, "right": 8, "bottom": 4})
+        .configure_view(stroke=None)
+        .configure_axis(labelColor="#A1A1AA", titleColor="#A1A1AA", gridColor="#2E2E33", domainColor="#3A3A3E",
+                        tickColor="#3A3A3E", labelFont="Inter", titleFont="Inter", labelFontSize=12, titleFontSize=12,
+                        titleFontWeight=500, labelPadding=6)
+        .configure_legend(labelColor="#D4D4D8", titleColor="#A1A1AA", labelFont="Inter", titleFont="Inter",
+                          orient="top", labelFontSize=12, symbolType="circle")
+        .configure_text(font="Inter")
+    )
+
+
+def show_chart(chart, height: int = 260) -> None:
+    st.altair_chart(themed(chart, height), width="stretch", theme=None)
+
+
+def rate_bars(rates: pd.DataFrame, column: str, highlight: str | None, label: str, names: dict | None = None,
+              color: str = PINK) -> alt.Chart:
+    """Buying rate per group. The highlighted group is drawn in color, the rest dimmed."""
+    frame = rates.copy()
+    frame["name"] = frame[column].map(names or {}).fillna(frame[column])
+    frame["focus"] = frame[column] == highlight if highlight is not None else True
+    order = list(frame["name"])
+    base = alt.Chart(frame).encode(
+        x=alt.X("name:N", sort=order, title=label, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("rate:Q", title="Bought", axis=alt.Axis(format="%", tickCount=4)),
+        tooltip=[alt.Tooltip("name:N", title=label), alt.Tooltip("rate:Q", title="Bought", format=".1%"),
+                 alt.Tooltip("visits:Q", title="Visits", format=",")],
+    )
+    bars = base.mark_bar(cornerRadiusTopLeft=7, cornerRadiusTopRight=7, size=30).encode(
+        color=alt.condition(alt.datum.focus, alt.value(color), alt.value(DIM)))
+    text = base.mark_text(dy=-9, fontSize=11, fontWeight=600).encode(
+        text=alt.Text("rate:Q", format=".0%"), color=alt.condition(alt.datum.focus, alt.value("#ECECEC"), alt.value("#8A8A93")))
+    return bars + text
+
+
+def chart_card(key: str, title: str, note: str):
+    box = st.container(key=f"chart_{key}")
+    box.markdown(f'<div class="ctitle">{title}</div><div class="cnote">{note}</div>', unsafe_allow_html=True)
+    return box
+
+
+def guard() -> None:
     if "user" not in st.session_state:  # opened directly, refreshed, or signed out
         st.switch_page(FRONT)
+
+
+def top_bar(here: str) -> None:
     user = st.session_state["user"]
-    who, leave = st.columns([5, 1])
-    label = "Browsing as a <b>guest</b>" if user is None else f"Signed in as <b>{html.escape(user)}</b>"
-    who.markdown(f'<span class="who"><i></i>{label}</span>', unsafe_allow_html=True)
-    if leave.button("Sign in" if user is None else "Sign out", use_container_width=True):
-        st.switch_page(FRONT)  # the front page signs the visitor out
+    with st.container(key="topbar"):
+        brand, home, score, who, leave = st.columns([2.6, 1, 1.7, 2.3, 1.1], vertical_alignment="center")
+        brand.markdown('<div class="brand"><span>🛒</span>BuyerScore</div>', unsafe_allow_html=True)
+        if home.button("Home", key="nav_here" if here == "home" else "nav_home", width="stretch"):
+            st.switch_page(HOME)
+        if score.button("Calculate score", key="nav_here" if here == "score" else "nav_score", width="stretch"):
+            st.switch_page(SCORE)
+        label = "Guest" if user is None else html.escape(user)
+        who.markdown(f'<span class="who"><i></i>{label}</span>', unsafe_allow_html=True)
+        if leave.button("Sign in" if user is None else "Sign out", key="nav_out", width="stretch"):
+            st.switch_page(FRONT)  # the front page signs the visitor out
 
-    TICKER = ["Product time", "Month", "Product pages", "Visitor type", "Traffic type", "Page value",
-              "Bounce rate", "Exit rate", "Special day", "Weekend", "Administrative pages"]
-    DOTS = ["#F2765A", "#F2C14E", "#8EA2F0", "#5CD49A", "#EDB4F0"]
-    ticker = "".join(f'<span>{word}</span><i style="background:{DOTS[i % len(DOTS)]}"></i>' for i, word in enumerate(TICKER))
-    st.markdown(
-        '<div class="progress" aria-hidden="true"></div>'
-        '<div class="hero"><div>'
-        f'<span class="tag"><i></i>UCI Online Shoppers · {SUMMARY["train_rows"] + SUMMARY["test_rows"]:,} real visits</span>'
-        '<div class="h1">Will this visit end in a <span class="grad">purchase?</span></div>'
-        '<div class="lead">Describe one visit to an online shop. A model trained on a year of real sessions '
-        "estimates the chance it ends in a purchase, and shows which answers moved it.</div></div>"
-        '<div class="art" aria-hidden="true"><div class="blob"></div>'
-        '<div class="spinner"><svg viewBox="0 0 100 100"><defs><path id="ring" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0"/></defs>'
-        '<text><textPath href="#ring" textLength="228" lengthAdjust="spacing">SCORE A VISIT • SEE WHY •</textPath></text></svg>'
-        '<div class="core">🛒</div></div>'
-        f'<div class="sticker s1"><span>🛍️</span><b>{SUMMARY["positive_rate_train"]:.1%}</b><small>of visits end in a purchase</small></div>'
-        f'<div class="sticker s2"><span>🎯</span><b>F1 {SUMMARY["full_model"]["test"]["f1"]:.2f}</b><small>best model on new visits</small></div>'
-        # Phase 1 EDA: November holds 39.8% of all buyers.
-        '<div class="sticker s3"><span>🗓️</span><b>November</b><small>holds 40% of all buyers</small></div>'
-        '<span class="pin p1">5 models</span><span class="pin p2">2 feature sets</span><span class="pin p3"><i></i>Live</span>'
-        "</div></div>"
-        f'<div class="marquee" aria-hidden="true"><div class="run">{ticker}{ticker}</div></div>'
-        '<div class="statement">Tell the model about <span class="hl">one visit</span>, it estimates '
-        '<span class="hl">the chance of a purchase</span>, then shows <span class="hl">which answers</span> moved it.</div>'
-        '<div class="eyebrow">THE VISIT</div><div class="h2">Describe the <span class="grad">visit.</span></div>',
-        unsafe_allow_html=True,
-    )
 
-    left, right = st.columns(2)
-    if left.button("Example: typical non-buyer", use_container_width=True):
-        apply_example("likely_non_buyer")
-        st.rerun()
-    if right.button("Example: typical buyer", use_container_width=True):
-        apply_example("likely_buyer")
-        st.rerun()
-
-    form_left, form_right = st.columns(2)
-
-    with form_left:
-        st.selectbox("Month", SCHEMA["Month"]["allowed_values"], key="Month")
-        st.selectbox("Visitor type", SCHEMA["VisitorType"]["allowed_values"], key="VisitorType")
-        st.selectbox("Weekend", [0, 1], format_func=lambda value: "Weekend" if value == 1 else "Weekday", key="Weekend")
-        st.selectbox("Special day score", SCHEMA["SpecialDay"]["allowed_values"], key="SpecialDay")
-        st.number_input("Administrative pages", min_value=0.0, max_value=float(SCHEMA["Administrative"]["max"]), step=1.0, key="Administrative")
-        st.number_input("Administrative time (seconds)", min_value=0.0, max_value=float(SCHEMA["Administrative_Duration"]["max"]), step=1.0, key="Administrative_Duration")
-        st.number_input("Informational pages", min_value=0.0, max_value=float(SCHEMA["Informational"]["max"]), step=1.0, key="Informational")
-        st.number_input("Informational time (seconds)", min_value=0.0, max_value=float(SCHEMA["Informational_Duration"]["max"]), step=1.0, key="Informational_Duration")
-
-    with form_right:
-        st.number_input("Product pages", min_value=0.0, max_value=float(SCHEMA["ProductRelated"]["max"]), step=1.0, key="ProductRelated")
-        st.number_input("Product time (seconds)", min_value=0.0, max_value=float(SCHEMA["ProductRelated_Duration"]["max"]), step=1.0, key="ProductRelated_Duration")
-        st.selectbox("Operating system code", SCHEMA["OperatingSystems"]["allowed_values"], key="OperatingSystems")
-        st.selectbox("Browser code", SCHEMA["Browser"]["allowed_values"], key="Browser")
-        st.selectbox("Region code", SCHEMA["Region"]["allowed_values"], key="Region")
-        st.selectbox("Traffic type code", SCHEMA["TrafficType"]["allowed_values"], key="TrafficType")
-
-    use_analytics = st.checkbox(
-        "I have bounce rate, exit rate, and page value from the shop's analytics",
-        key="use_analytics",
-    )
-    st.caption("These three numbers are calculated from the visit. They are optional. Turning them on uses the second model.")
-    # Always drawn, greyed out when off: Streamlit drops the values of widgets that are not drawn,
-    # which made an example's analytics values revert to the previous visit's.
-    analytics_left, analytics_mid, analytics_right = st.columns(3)
-    analytics_left.number_input("Bounce rate", min_value=0.0, max_value=float(SCHEMA["BounceRates"]["max"]), step=0.001, format="%.4f", key="BounceRates", disabled=not use_analytics)
-    analytics_mid.number_input("Exit rate", min_value=0.0, max_value=float(SCHEMA["ExitRates"]["max"]), step=0.001, format="%.4f", key="ExitRates", disabled=not use_analytics)
-    analytics_right.number_input("Page value", min_value=0.0, max_value=float(SCHEMA["PageValues"]["max"]), step=0.1, key="PageValues", disabled=not use_analytics)
-
-    if st.button("Score this visit", type="primary"):
-        result = score_row(use_analytics)
-        card, probability, flagged = result["card"], result["probability"], result["flagged"]
-        cutoff, test = card["threshold"], card["test"]
-        badge = '<span class="badge yes">Likely purchase</span>' if flagged else '<span class="badge no">Unlikely purchase</span>'
-        st.markdown(
-            '<div class="eyebrow">THE RESULT</div>'
-            f'<div class="card verdict">{gauge_html(probability, cutoff, flagged)}<div class="text">{badge}'
-            f'<div class="headline">{probability:.1%} chance this visit ends in a purchase</div>'
-            f'<div class="hint">{card["display_name"]} flags a visit at {cutoff:.0%} or more (the white tick). '
-            f'This visit is {abs(probability - cutoff) * 100:.1f} points {"above" if flagged else "below"} that line.</div>'
-            "</div></div>",
-            unsafe_allow_html=True,
-        )
-
-        columns = ALL_COLUMNS if use_analytics else [column for column in ALL_COLUMNS if column not in CALCULATED_COLUMNS]
-        drivers, typical = explain(result, columns), typical_visit()
-        top = max((abs(moved) for _, moved in drivers), default=0) or 1
-        rows = "".join(
-            f'<div class="driver" style="animation-delay:{0.15 + 0.1 * i:.2f}s"><div><b>{LABELS[column]}</b>'
-            f'<small>this visit {show_value(column, result["frame"].at[0, column])} · typical {show_value(column, typical[column])}</small></div>'
-            f'<div class="track"><div class="bar {"up" if moved > 0 else "down"}" '
-            f'style="width:{abs(moved) / top * 100:.0f}%;animation-delay:{0.25 + 0.1 * i:.2f}s"></div></div>'
-            f'<div class="delta {"up" if moved > 0 else "down"}">{moved * 100:+.1f} pts</div></div>'
-            for i, (column, moved) in enumerate(drivers)
-        ) or '<div class="hint">Every answer matches a typical visit, so no single answer moves the score.</div>'
-        st.markdown(
-            '<div class="card" style="animation-delay:.1s"><div class="title">Why this score</div>'
-            "<div class=\"hint\">Each row puts back a typical visit's value for one answer and shows how far the chance moves. "
-            "Green pushed this visit toward buying, red pushed it away. The model weighs all answers together, "
-            f"so the rows do not add up to the score.</div>{rows}</div>",
-            unsafe_allow_html=True,
-        )
-
-        st.markdown(
-            '<div class="card" style="animation-delay:.2s"><div class="title">How far to trust it</div>'
-            f'<div class="hint">Measured on {SUMMARY["test_rows"]:,} test visits the model never saw while training.</div>'
-            f'<div class="stats"><div class="stat"><b class="num" style="--n:{test["precision"] * 100:.0f}" data-pre="" '
-            f'data-suf=" in 100"></b>visits it flagged really bought</div>'
-            f'<div class="stat" style="animation-delay:.1s"><b class="num" style="--n:{test["recall"] * 100:.0f}" data-pre="" '
-            f'data-suf=" in 100"></b>real buyers it caught</div>'
-            # shortcut: the counter shows "0." + two digits, so an AUC of exactly 1.0 would read 0.100; fine for 0.77 and 0.93.
-            f'<div class="stat" style="animation-delay:.2s"><b class="num two" style="--n:{test["roc_auc"] * 100:.0f}" '
-            f'data-pre="0." data-suf=""></b>ROC AUC: 1.0 is perfect, 0.5 is guessing</div>'
-            "</div></div>",
-            unsafe_allow_html=True,
-        )
-
-    st.markdown(
-        '<div class="eyebrow">THE EVIDENCE</div><div class="h2">How the models did on <span class="grad">new visits.</span></div>',
-        unsafe_allow_html=True,
-    )
+def evidence_report() -> None:
     with st.expander("📊 Open the full test-set report"):
         app_card, full_card = SUMMARY["app_model"], SUMMARY["full_model"]
         overview, struggles, charts, words = st.tabs(["Overview", "Where it struggles", "Charts", "In words"])
@@ -652,7 +739,349 @@ def predict_page() -> None:
             st.markdown("\n".join(f"- {sentence.strip()}." for sentence in SUMMARY["analysis"].rstrip(".").split(". ")))
 
 
-# Two real pages, so the browser's Back button returns to the front page (which signs the visitor out).
+# ------------------------------------------------------------------ home
+def home_page() -> None:
+    guard()
+    st.session_state["page"] = "home"
+    top_bar("home")
+    user = st.session_state["user"]
+    data = cleaned_visits()
+    buyers = data[data["Revenue"] == 1]
+    nov_share = (buyers["Month"] == "Nov").mean()
+    new_rate = data.loc[data["VisitorType"] == "New_Visitor", "Revenue"].mean()
+    greeting = "Welcome, guest." if user is None else f"Welcome back, {html.escape(user)}."
+
+    TICKER = ["Product time", "Month", "Product pages", "Visitor type", "Traffic type", "Page value",
+              "Bounce rate", "Exit rate", "Special day", "Weekend", "Administrative pages"]
+    DOTS = [CORAL, YELLOW, BLUE, GREEN, PINK]
+    ticker = "".join(f'<span>{word}</span><i style="background:{DOTS[i % len(DOTS)]}"></i>' for i, word in enumerate(TICKER))
+    st.markdown(
+        '<div class="progress" aria-hidden="true"></div>'
+        '<div class="hero"><div>'
+        f'<span class="tag"><i></i>{greeting}</span>'
+        '<div class="h1">Will this visit end in a <span class="grad">purchase?</span></div>'
+        '<div class="lead">Describe one visit to an online shop. A model trained on a year of real sessions '
+        "estimates the chance it ends in a purchase, and shows which answers moved it.</div></div>"
+        '<div class="art" aria-hidden="true"><div class="blob"></div>'
+        '<div class="spinner"><svg viewBox="0 0 100 100"><defs><path id="ring" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0"/></defs>'
+        '<text><textPath href="#ring" textLength="228" lengthAdjust="spacing">SCORE A VISIT • SEE WHY •</textPath></text></svg>'
+        '<div class="core">🛒</div></div>'
+        f'<div class="sticker s1"><span>🛍️</span><b>{SUMMARY["positive_rate_train"]:.1%}</b><small>of visits end in a purchase</small></div>'
+        f'<div class="sticker s2"><span>🎯</span><b>F1 {SUMMARY["full_model"]["test"]["f1"]:.2f}</b><small>best model on new visits</small></div>'
+        f'<div class="sticker s3"><span>🗓️</span><b>November</b><small>holds {nov_share:.0%} of all buyers</small></div>'
+        '<span class="pin p1">5 models</span><span class="pin p2">2 feature sets</span><span class="pin p3"><i></i>Live</span>'
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+    if st.button("Calculate your buyer score  →", type="primary", key="cta_top"):
+        st.switch_page(SCORE)
+
+    st.markdown(
+        f'<div class="marquee" aria-hidden="true"><div class="run">{ticker}{ticker}</div></div>'
+        '<div class="eyebrow">HOW IT WORKS</div><div class="h2">Three steps to a <span class="grad">buyer score.</span></div>'
+        '<div class="how">'
+        '<div class="step"><b>1</b><h4>Pick a starting visit</h4><p>Start from a real buyer, a real non-buyer, '
+        "or one of six sample shoppers.</p></div>"
+        '<div class="step"><b>2</b><h4>Adjust the details</h4><p>Month, visitor type, pages viewed, time spent, '
+        "device and traffic source.</p></div>"
+        '<div class="step"><b>3</b><h4>Get your score</h4><p>See the chance of a purchase, where it ranks among real visits, '
+        "and what drove it.</p></div></div>"
+        '<div class="eyebrow">THE DATA</div><div class="h2">What a year of shoppers <span class="grad">tells us.</span></div>'
+        '<div class="kpis">'
+        f'<div class="kpi"><b>{len(data):,}</b><small>real shop visits after cleaning</small></div>'
+        f'<div class="kpi" style="animation-delay:.1s"><b>{data["Revenue"].mean():.1%}</b><small>of them ended in a purchase</small></div>'
+        f'<div class="kpi" style="animation-delay:.2s"><b>{nov_share:.0%}</b><small>of all buyers came in November</small></div>'
+        f'<div class="kpi" style="animation-delay:.3s"><b>{new_rate:.0%}</b><small>of new visitors bought, vs '
+        f'{data.loc[data["VisitorType"] == "Returning_Visitor", "Revenue"].mean():.0%} of returning ones</small></div></div>',
+        unsafe_allow_html=True,
+    )
+
+    with chart_card("months", "Buying rate by month", "November and the late autumn months convert best. February has only 3 buyers."):
+        show_chart(rate_bars(buying_rate("Month", MONTHS), "Month", "Nov", "Month"), 250)
+    left, right = st.columns(2)
+    with left, chart_card("pagevalue", "Page value is the strongest signal",
+                          "Visits that reached a valued page buy far more often."):
+        show_chart(rate_bars(page_value_rates(), "bucket", None, "Page value bucket", color=YELLOW), 230)
+    with right, chart_card("visitor", "New visitors buy more often", "Share of visits that bought, by visitor type."):
+        show_chart(rate_bars(buying_rate("VisitorType"), "VisitorType", "New_Visitor", "Visitor type", VISITOR_NAMES, GREEN), 230)
+
+    st.markdown(
+        '<div class="eyebrow">THE MODELS</div><div class="h2">Five models, <span class="grad">one winner each.</span></div>',
+        unsafe_allow_html=True,
+    )
+    cv = pd.read_csv(RESULTS / "cv_metrics.csv")
+    cv["Model"] = cv["model"].map(DISPLAY_NAMES)
+    cv["Inputs"] = cv["feature_set"].map({"user_inputs": "Form only", "all_features": "With analytics"})
+    with chart_card("models", "F1 on 5 training folds",
+                    "F1 balances catching buyers against false alarms. The three analytics values lift every model."):
+        order = [DISPLAY_NAMES[name] for name in MODEL_ORDER]
+        bars = alt.Chart(cv).mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=22).encode(
+            x=alt.X("Model:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("Inputs:N", sort=["Form only", "With analytics"]),
+            y=alt.Y("f1_mean:Q", title="F1", scale=alt.Scale(domain=[0, 0.8])),
+            color=alt.Color("Inputs:N", scale=alt.Scale(domain=["Form only", "With analytics"], range=[PINK, BLUE]), title=None),
+            tooltip=["Model:N", "Inputs:N", alt.Tooltip("f1_mean:Q", title="F1", format=".3f"),
+                     alt.Tooltip("precision_mean:Q", title="Precision", format=".3f"),
+                     alt.Tooltip("recall_mean:Q", title="Recall", format=".3f")],
+        )
+        show_chart(bars, 270)
+    st.markdown('<div class="eyebrow">THE EVIDENCE</div><div class="h2">How the models did on <span class="grad">new visits.</span></div>',
+                unsafe_allow_html=True)
+    evidence_report()
+
+    st.markdown(
+        '<div class="cta"><div class="eyebrow" style="margin-top:0">YOUR TURN</div>'
+        '<div class="h2">Calculate your <span class="grad">buyer score.</span></div>'
+        "<p>Describe a visit, or start from one of eight ready-made shoppers, and see how likely it is to end in a purchase.</p></div>",
+        unsafe_allow_html=True,
+    )
+    _, mid, _ = st.columns([1, 1.4, 1])
+    if mid.button("Calculate your buyer score  →", type="primary", key="cta_bottom", width="stretch"):
+        st.switch_page(SCORE)
+
+
+# ------------------------------------------------------------------ score (the form)
+def pick(name: str) -> None:
+    load_preset(name)
+
+
+def section(key: str, icon: str, title: str, hint: str, optional: bool = False):
+    box = st.container(key=f"sec_{key}")
+    tag = '<span class="opt">OPTIONAL</span>' if optional else ""
+    box.markdown(f'<div class="sec-h"><span class="ic">{icon}</span><div><b>{title}</b><small>{hint}</small></div>{tag}</div>',
+                 unsafe_allow_html=True)
+    return box
+
+
+def score_page() -> None:
+    guard()
+    top_bar("score")
+    state = st.session_state
+    if state.get("page") != "score":
+        # Arriving from another page: refill the form from the saved visit. Streamlit can hand back a stale
+        # widget value after a page switch, so the saved visit is the source of truth here.
+        for column in ALL_COLUMNS:
+            state[f"w_{column}"] = state[VISIT][column]
+        state["w_analytics"] = state[ANALYTICS]
+    state["page"] = "score"
+
+    current = form_values()
+    picked = state.get(PICKED)
+    if picked and any(current[column] != _clean(column, PRESETS[picked][3][column]) for column in ALL_COLUMNS):
+        picked = None  # edited since it was loaded
+    st.markdown(
+        '<div class="eyebrow">STEP 1 OF 2</div><div class="h2">Describe the <span class="grad">visit.</span></div>'
+        '<div class="stepper"><span class="on"><b>1</b>Pick a starting point</span><span class="on"><b>2</b>Adjust the details</span>'
+        "<span><b>3</b>See your score</span></div>",
+        unsafe_allow_html=True,
+    )
+    if picked:  # mark the loaded card
+        st.markdown(f"<style>.st-key-ex_{picked} {{ border-color: var(--pink) !important; background: rgba(237,180,240,.09) !important;"
+                    f"box-shadow: 0 0 0 3px rgba(237,180,240,.12); }} .st-key-ex_{picked} .exs {{ display: inline-block; }}</style>",
+                    unsafe_allow_html=True)
+
+    with section("examples", "✨", "Start from a shopper", "Click a card to fill the form. You can change anything afterwards."):
+        names = list(PRESETS)
+        for row in (names[:4], names[4:]):
+            for column, name in zip(st.columns(4), row):
+                icon, title, blurb, _ = PRESETS[name]
+                with column.container(key=f"ex_{name}"):
+                    st.markdown(f'<span class="exs">Loaded</span><div class="exi">{icon}</div><div class="ext">{title}</div>'
+                                f'<div class="exb">{blurb}</div>', unsafe_allow_html=True)
+                    st.button(f"Load {title}", key=f"load_{name}", on_click=pick, args=(name,), width="stretch")
+        if not picked:
+            st.caption("✏️ Custom visit: you changed the form after loading an example.")
+
+    st.write("")
+    with section("when", "📅", "When and who", "The calendar and the kind of visitor."):
+        st.pills("Month", MONTHS, key="w_Month", required=True)
+        left, right = st.columns(2)
+        left.segmented_control("Visitor type", list(VISITOR_NAMES), format_func=VISITOR_NAMES.get, key="w_VisitorType", required=True)
+        right.segmented_control("Day", [0, 1], format_func=lambda value: "Weekend" if value else "Weekday", key="w_Weekend", required=True)
+        st.select_slider("Closeness to a special day (0 = none, 1 = the day itself)", SCHEMA["SpecialDay"]["allowed_values"],
+                         key="w_SpecialDay")
+
+    st.write("")
+    with section("pages", "📄", "Pages and time", "How much of the shop the visitor saw, and for how long (seconds)."):
+        for kind, label, hint in (("ProductRelated", "Product", "the strongest form input"),
+                                  ("Administrative", "Administrative", "account and login pages"),
+                                  ("Informational", "Informational", "shipping, contact, about")):
+            left, right = st.columns(2)
+            left.number_input(f"{label} pages · {hint}", min_value=0.0, max_value=float(SCHEMA[kind]["max"]), step=1.0, key=f"w_{kind}")
+            right.number_input(f"{label} time (seconds)", min_value=0.0, max_value=float(SCHEMA[f"{kind}_Duration"]["max"]),
+                               step=10.0, key=f"w_{kind}_Duration")
+
+    st.write("")
+    with section("device", "💻", "Device and source", "The dataset only gives code numbers for these, not names."):
+        cols = st.columns(4)
+        for column, (field, label) in zip(cols, (("OperatingSystems", "Operating system"), ("Browser", "Browser"),
+                                                 ("Region", "Region"), ("TrafficType", "Traffic source"))):
+            column.selectbox(label, SCHEMA[field]["allowed_values"], key=f"w_{field}")
+
+    st.write("")
+    with section("analytics", "📈", "Shop analytics", "Calculated by the shop's analytics, not known to a shopper. "
+                 "Turning this on switches to the stronger random forest.", optional=True):
+        on = st.toggle("I have bounce rate, exit rate and page value", key="w_analytics")
+        # Always drawn, disabled when off: Streamlit drops the values of widgets that are not drawn.
+        a, b, c = st.columns(3)
+        a.number_input("Bounce rate", min_value=0.0, max_value=float(SCHEMA["BounceRates"]["max"]), step=0.001, format="%.4f",
+                       key="w_BounceRates", disabled=not on)
+        b.number_input("Exit rate", min_value=0.0, max_value=float(SCHEMA["ExitRates"]["max"]), step=0.001, format="%.4f",
+                       key="w_ExitRates", disabled=not on)
+        c.number_input("Page value", min_value=0.0, max_value=float(SCHEMA["PageValues"]["max"]), step=0.5, key="w_PageValues",
+                       disabled=not on)
+
+    model = SUMMARY["full_model"] if state["w_analytics"] else SUMMARY["app_model"]
+    st.markdown(f'<div class="ready"><div><b>Ready when you are.</b><small>Scored by {model["display_name"].lower()}, '
+                f'trained on {SUMMARY["train_rows"]:,} real visits.</small></div></div>', unsafe_allow_html=True)
+    if st.button("Calculate score  →", type="primary", key="calc", width="stretch"):
+        state[VISIT] = form_values()
+        state[ANALYTICS] = bool(state["w_analytics"])
+        state["scored"] = True
+        st.switch_page(RESULT)
+
+
+# ------------------------------------------------------------------ result
+def result_page() -> None:
+    guard()
+    state = st.session_state
+    if not state.get("scored"):
+        st.switch_page(SCORE)
+    top_bar("result")
+    state["page"] = "result"
+    visit, use_analytics = state[VISIT], state[ANALYTICS]
+    result = score_row(visit, use_analytics)
+    card, probability, flagged = result["card"], result["probability"], result["flagged"]
+    cutoff, test = card["threshold"], card["test"]
+    scores = test_scores()
+    column = "full" if use_analytics else "app"
+    beaten = (scores[column] < probability).mean()
+
+    badge = '<span class="badge yes">Likely purchase</span>' if flagged else '<span class="badge no">Unlikely purchase</span>'
+    st.markdown(
+        '<div class="eyebrow">STEP 2 OF 2 · YOUR RESULT</div><div class="h2">Your <span class="grad">buyer score.</span></div>'
+        f'<div class="card verdict">{gauge_html(probability, cutoff, flagged)}<div class="text">{badge}'
+        f'<div class="headline">{probability:.1%} chance this visit ends in a purchase</div>'
+        f'<div class="hint">{card["display_name"]} flags a visit at {cutoff:.0%} or more (the white tick). '
+        f'This visit is {abs(probability - cutoff) * 100:.1f} points {"above" if flagged else "below"} that line.</div>'
+        f'<span class="rank">🏆 Higher than {beaten:.0%} of {len(scores):,} real test visits</span>'
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    # Where this visit sits among the test visits
+    with chart_card("rank", "Where this visit sits among real visits",
+                    f"Every test visit scored by the same model, split by what really happened. "
+                    f"The pink line is this visit, the dashed line is the {cutoff:.0%} cutoff."):
+        bins = pd.cut(scores[column], bins=[i / 25 for i in range(26)], include_lowest=True)
+        hist = scores.assign(low=bins.map(lambda b: b.left).astype(float).clip(lower=0)).groupby(["low", "outcome"]).size()
+        hist = hist.reset_index(name="visits")
+        hist["outcome"] = pd.Categorical(hist["outcome"], ["Did not buy", "Bought"], ordered=True)
+        hist = hist.sort_values(["low", "outcome"]).assign(outcome=lambda frame: frame["outcome"].astype(str))
+        # Stack by hand (non-buyers at the bottom) and leave a small gap between bins.
+        hist["top"] = hist.groupby("low")["visits"].cumsum()
+        hist["bottom"] = hist["top"] - hist["visits"]
+        hist["left"], hist["right"] = hist["low"] + 0.003, hist["low"] + 0.037
+        bars = alt.Chart(hist).mark_rect(cornerRadius=2, opacity=.92).encode(
+            x=alt.X("left:Q", title="Chance of purchase", scale=alt.Scale(domain=[0, 1]),
+                    axis=alt.Axis(format="%", values=[i / 10 for i in range(11)])),
+            x2="right:Q",
+            y=alt.Y("bottom:Q", title="Test visits"),
+            y2="top:Q",
+            color=alt.Color("outcome:N", scale=alt.Scale(domain=["Did not buy", "Bought"], range=["#5B5B66", GREEN]), title=None),
+            tooltip=[alt.Tooltip("low:Q", title="From", format=".0%"), "outcome:N", alt.Tooltip("visits:Q", title="Visits")],
+        )
+        marks = pd.DataFrame({"x": [probability, cutoff], "kind": ["This visit", "Cutoff"]})
+        visit_line = alt.Chart(marks[marks["kind"] == "This visit"]).mark_rule(color=PINK, strokeWidth=3).encode(x="x:Q")
+        visit_text = alt.Chart(marks[marks["kind"] == "This visit"]).mark_text(
+            color=PINK, fontWeight=700, fontSize=12, align="left" if probability < 0.8 else "right",
+            dx=6 if probability < 0.8 else -6, y=12).encode(x="x:Q", text=alt.value(f"This visit · {probability:.0%}"))
+        cut_line = alt.Chart(marks[marks["kind"] == "Cutoff"]).mark_rule(color="#ECECEC", strokeDash=[5, 4], strokeWidth=1.5).encode(x="x:Q")
+        show_chart(bars + cut_line + visit_line + visit_text, 270)
+
+    # Why this score
+    columns = ALL_COLUMNS if use_analytics else [c for c in ALL_COLUMNS if c not in CALCULATED_COLUMNS]
+    drivers, typical = explain(result, columns), typical_visit()
+    with chart_card("why", "Why this score",
+                    "Each bar puts back a typical visit's value for one answer and shows how far the chance moves. "
+                    "Green pushed toward buying, red pushed away. The answers work together, so the bars do not add up to the score."):
+        if drivers:
+            frame = pd.DataFrame([
+                {"answer": LABELS[name], "points": moved * 100,
+                 "detail": f"this visit {show_value(name, visit[name])} · typical {show_value(name, typical[name])}"}
+                for name, moved in drivers
+            ])
+            frame["direction"] = frame["points"].map(lambda value: "Toward buying" if value > 0 else "Away from buying")
+            order = list(frame["answer"])
+            base = alt.Chart(frame).encode(y=alt.Y("answer:N", sort=order, title=None, axis=alt.Axis(labelLimit=220)))
+            bars = base.mark_bar(cornerRadius=6, height=22).encode(
+                x=alt.X("points:Q", title="Points of chance moved"),
+                color=alt.Color("direction:N", scale=alt.Scale(domain=["Toward buying", "Away from buying"], range=[GREEN, CORAL]), title=None),
+                tooltip=["answer:N", "detail:N", alt.Tooltip("points:Q", title="Points", format="+.1f")],
+            )
+            zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color="#6B6B75").encode(x="x:Q")
+            labels = base.mark_text(fontWeight=700, fontSize=12, dx=alt.expr("datum.points >= 0 ? 8 : -8"),
+                                    align=alt.expr("datum.points >= 0 ? 'left' : 'right'")).encode(
+                x="points:Q", text=alt.Text("points:Q", format="+.1f"), color=alt.value("#ECECEC"))
+            show_chart(bars + zero + labels, 60 + 44 * len(frame))
+        else:
+            st.markdown('<div class="hint">Every answer matches a typical visit, so no single answer moves the score.</div>',
+                        unsafe_allow_html=True)
+
+    # Visits like this one
+    left, right = st.columns(2)
+    with left, chart_card("month", f"Visits in {visit['Month']}", "Share of real visits that bought, by month."):
+        show_chart(rate_bars(buying_rate("Month", MONTHS), "Month", visit["Month"], "Month"), 220)
+    with right, chart_card("vtype", f"{VISITOR_NAMES[visit['VisitorType']]} visitors", "Share of real visits that bought, by visitor type."):
+        show_chart(rate_bars(buying_rate("VisitorType"), "VisitorType", visit["VisitorType"], "Visitor type", VISITOR_NAMES, BLUE), 220)
+
+    # Both models side by side, only when the analytics values were given
+    if use_analytics:
+        other = score_row(visit, False)
+        both = pd.DataFrame([
+            {"model": f'{SUMMARY["app_model"]["display_name"]} (form only)', "chance": other["probability"], "cutoff": SUMMARY["app_model"]["threshold"]},
+            {"model": f'{SUMMARY["full_model"]["display_name"]} (with analytics)', "chance": probability, "cutoff": cutoff},
+        ])
+        with chart_card("both", "What each model thinks", "The analytics values usually sharpen the score in one direction. Ticks are each model's cutoff."):
+            base = alt.Chart(both).encode(y=alt.Y("model:N", title=None, axis=alt.Axis(labelLimit=260)))
+            track = base.mark_bar(color="#2F2F35", cornerRadius=8, height=26).encode(x=alt.X("one:Q", scale=alt.Scale(domain=[0, 1]),
+                                                                                      axis=alt.Axis(format="%"), title="Chance of purchase")).transform_calculate(one="1")
+            fill = base.mark_bar(cornerRadius=8, height=26).encode(x="chance:Q", color=alt.Color("model:N", scale=alt.Scale(range=[PINK, BLUE]), legend=None))
+            tick = base.mark_tick(color="#ECECEC", thickness=2, size=34).encode(x="cutoff:Q")
+            text = base.mark_text(align="left", dx=8, fontWeight=700, color="#ECECEC").encode(x="chance:Q", text=alt.Text("chance:Q", format=".0%"))
+            show_chart(track + fill + tick + text, 150)
+
+    st.markdown(
+        '<div class="card" style="animation-delay:.2s"><div class="title">How far to trust it</div>'
+        f'<div class="hint">Measured on {SUMMARY["test_rows"]:,} test visits the model never saw while training.</div>'
+        f'<div class="stats"><div class="stat"><b class="num" style="--n:{test["precision"] * 100:.0f}" data-pre="" '
+        f'data-suf=" in 100"></b>visits it flagged really bought</div>'
+        f'<div class="stat" style="animation-delay:.1s"><b class="num" style="--n:{test["recall"] * 100:.0f}" data-pre="" '
+        f'data-suf=" in 100"></b>real buyers it caught</div>'
+        # shortcut: the counter shows "0." + two digits, so an AUC of exactly 1.0 would read 0.100; fine for 0.77 and 0.93.
+        f'<div class="stat" style="animation-delay:.2s"><b class="num two" style="--n:{test["roc_auc"] * 100:.0f}" '
+        f'data-pre="0." data-suf=""></b>ROC AUC: 1.0 is perfect, 0.5 is guessing</div>'
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    shown = [c for c in ALL_COLUMNS if use_analytics or c not in CALCULATED_COLUMNS]
+    chips = "".join(f"<span><em>{LABELS[c]}</em>{html.escape(show_value(c, visit[c]))}</span>" for c in shown)
+    st.markdown(f'<div class="card"><div class="title">The visit you scored</div><div class="recap">{chips}</div></div>',
+                unsafe_allow_html=True)
+
+    edit, again, home = st.columns(3)
+    if edit.button("✏️  Edit this visit", key="cta_edit", type="primary", width="stretch"):
+        st.switch_page(SCORE)
+    if again.button("🔁  Try another shopper", key="r_again", width="stretch"):
+        st.switch_page(SCORE)
+    if home.button("🏠  Back to home", key="r_home", width="stretch"):
+        st.switch_page(HOME)
+
+
+# Real pages, so the browser's Back button moves between them. The front page signs the visitor out.
 FRONT = st.Page(front_page, title="Sign in", default=True)
-PREDICT = st.Page(predict_page, title="Predict", url_path="predict")
-st.navigation([FRONT, PREDICT], position="hidden").run()
+HOME = st.Page(home_page, title="Home", url_path="home")
+SCORE = st.Page(score_page, title="Calculate score", url_path="score")
+RESULT = st.Page(result_page, title="Your score", url_path="result")
+st.navigation([FRONT, HOME, SCORE, RESULT], position="hidden").run()
