@@ -63,7 +63,7 @@ PRESETS = {
     "new_november": ("✨", "New in November", "First visit, 30 pages, holiday season",
                      _preset(Month="Nov", VisitorType="New_Visitor", ProductRelated=30.0, ProductRelated_Duration=1000.0,
                              Administrative=2.0, Administrative_Duration=60.0, BounceRates=0.005, ExitRates=0.02, PageValues=15.0)),
-    "power": ("🎄", "Holiday power shopper", "80 pages, 50 minutes, high page value",
+    "power": ("🎄", "Power shopper", "80 pages, 50 minutes, high page value",
               _preset(Month="Nov", VisitorType="New_Visitor", ProductRelated=80.0, ProductRelated_Duration=3000.0,
                       Administrative=5.0, Administrative_Duration=200.0, Informational=2.0, Informational_Duration=60.0,
                       BounceRates=0.0, ExitRates=0.01, PageValues=60.0)),
@@ -203,22 +203,24 @@ STYLE = """<style>
 .art { position: relative; height: 400px; }
 .blob { position: absolute; inset: 12% 8% 6% 14%; border-radius: 50%; opacity: .92;
   background: radial-gradient(circle at 35% 30%, #F6CCF8, #D58FE0 72%); animation: breathe 8s ease-in-out infinite, fade .8s ease-out backwards; }
-.sticker { position: absolute; display: flex; flex-direction: column; padding: .75rem 1rem; min-width: 150px; color: #1C1C1E;
-  background: #FAFAFA; border: 4px solid #fff; border-radius: 16px; box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
-  transform: rotate(var(--rot)); animation: bob 6s ease-in-out infinite, fade .6s ease-out backwards; }
-.sticker span { font-size: 1.7rem; line-height: 1.2; }
-.sticker b { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; }
-.sticker small { color: #52525B; font-size: .8rem; }
-.s1 { --rot: -6deg; top: 3%; right: 1%; animation-delay: 0s, .3s; }
-.s2 { --rot: 4deg; top: 44%; left: 4%; animation-delay: 1.2s, .45s; }
-.s3 { --rot: -3deg; bottom: 0; right: 9%; animation-delay: 2.4s, .6s; }
-.pin { position: absolute; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .8rem; border-radius: 999px;
+/* All stickers share one size, and every piece of the art sits in its own zone so nothing overlaps or leaves the box */
+.art { overflow: visible; }
+.sticker { position: absolute; display: flex; flex-direction: column; gap: .1rem; box-sizing: border-box; width: 172px; height: 112px;
+  padding: .7rem .95rem; color: #1C1C1E; background: #FAFAFA; border: 4px solid #fff; border-radius: 16px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .35); transform: rotate(var(--rot)); animation: bob 6s ease-in-out infinite, fade .6s ease-out backwards; }
+.sticker span { font-size: 1.4rem; line-height: 1.1; }
+.sticker b { font-size: 1.4rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; white-space: nowrap; }
+.sticker small { color: #52525B; font-size: .78rem; line-height: 1.25; }
+.s1 { --rot: -5deg; top: 7%; right: 3%; animation-delay: 0s, .3s; }
+.s2 { --rot: 4deg; top: 35%; left: 1%; animation-delay: 1.2s, .45s; }
+.s3 { --rot: -3deg; bottom: 1%; right: 4%; animation-delay: 2.4s, .6s; }
+.pin { position: absolute; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .8rem; border-radius: 999px; white-space: nowrap;
   font-size: .85rem; font-weight: 600; box-shadow: 0 8px 20px rgba(0, 0, 0, .3); animation: pop .5s cubic-bezier(.2, 1.6, .4, 1) backwards; }
 .pin i { width: 8px; height: 8px; border-radius: 50%; background: var(--coral); }
-.p1 { top: 30%; right: 36%; background: #111113; color: #fff; animation-delay: .8s; }
-.p2 { bottom: 5%; left: 6%; background: var(--green); color: #0E2A1E; animation-delay: 1s; }
-.p3 { top: 62%; right: -2%; background: #fff; color: #1C1C1E; animation-delay: 1.2s; }
-.spinner { position: absolute; top: 4%; left: 12%; width: 118px; height: 118px; border-radius: 50%; background: var(--yellow);
+.p1 { top: 37%; right: 6%; background: #111113; color: #fff; animation-delay: .8s; }
+.p2 { bottom: 5%; left: 3%; background: var(--green); color: #0E2A1E; animation-delay: 1s; }
+.p3 { bottom: 5%; left: 38%; background: #fff; color: #1C1C1E; animation-delay: 1.2s; }
+.spinner { position: absolute; top: 3%; left: 5%; width: 108px; height: 108px; border-radius: 50%; background: var(--yellow);
   box-shadow: 0 14px 30px rgba(0, 0, 0, .3); animation: pop .6s cubic-bezier(.2, 1.6, .4, 1) .5s backwards; }
 .spinner svg { position: absolute; inset: 0; animation: spin 16s linear infinite; }
 .spinner text { font-size: 10px; font-weight: 800; fill: #1C1C1E; }
@@ -250,11 +252,12 @@ STYLE = """<style>
 .h2 { font-size: clamp(1.9rem, 4vw, 2.8rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.1; margin: .3rem 0 1rem; }
 
 /* Streamlit widgets */
+/* One height for every button, primary or not */
 div.stButton > button { border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04);
-  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+  min-height: 2.9rem; padding: .5rem 1.4rem; transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
 div.stButton > button:hover { transform: translateY(-2px); border-color: var(--pink); box-shadow: 0 8px 22px rgba(237, 180, 240, .15); }
 div.stButton > button[data-testid="stBaseButton-primary"] { background: var(--pink); color: #1C1C1E; border: none; font-weight: 700;
-  padding: .55rem 1.6rem; animation: pulse 2.4s ease-in-out infinite; }
+  padding: .5rem 1.6rem; animation: pulse 2.4s ease-in-out infinite; }
 button[data-testid="stBaseButton-primary"] p { font-weight: 700; }
 div[data-baseweb="select"] > div, div[data-baseweb="input"], [data-testid="stNumberInputContainer"] { border-radius: 14px; overflow: hidden; }
 [data-testid="stExpander"] details { border-radius: 22px; border-color: var(--line); background: var(--card); }
@@ -309,7 +312,7 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
 .delta { font-weight: 700; text-align: right; }
 .delta.up { color: var(--green); }
 .delta.down { color: var(--coral); }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .7rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); grid-auto-rows: 1fr; gap: .7rem; }
 .stat { background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 16px; padding: .85rem 1rem;
   color: #D4D4D8; animation: rise .5s ease-out backwards; }
 .stat b { display: block; font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; color: var(--pink); }
@@ -318,7 +321,7 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
 .num.two::after { content: attr(data-pre) counter(n, decimal-leading-zero) attr(data-suf); }
 
 /* Test-set report */
-.models { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .8rem; margin: .4rem 0 1.1rem; }
+.models { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); grid-auto-rows: 1fr; gap: .8rem; margin: .4rem 0 1.1rem; }
 .model { position: relative; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 18px;
   padding: .95rem 1.05rem; animation: rise .5s ease-out backwards; }
 .model.best { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(237, 180, 240, .12), 0 16px 34px rgba(237, 180, 240, .08); }
@@ -353,7 +356,7 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
 .st-key-nav_here button { border-color: var(--pink) !important; color: var(--pink) !important; }
 
 /* Home: steps, KPIs, sections, final call to action */
-.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; margin: .6rem 0 1.4rem; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: .9rem; margin: .6rem 0 1.4rem; }
 .step { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 1.2rem 1.3rem; animation: rise .55s ease-out backwards; }
 .step b { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; margin-bottom: .7rem;
   background: rgba(237, 180, 240, .14); color: var(--pink); font-size: 1.1rem; }
@@ -361,14 +364,15 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
 .step p { margin: 0; color: var(--muted); font-size: .93rem; line-height: 1.5; }
 .step:nth-child(2) { animation-delay: .1s; }
 .step:nth-child(3) { animation-delay: .2s; }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; margin: .6rem 0 1rem; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: .8rem; margin: .6rem 0 1rem; }
 .kpi { background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 18px; padding: 1rem 1.1rem; animation: rise .5s ease-out backwards; }
 .kpi b { display: block; font-size: 1.9rem; font-weight: 800; letter-spacing: -.03em; }
 .kpi small { color: var(--muted); font-size: .86rem; line-height: 1.4; display: block; }
 .kpi:nth-child(1) b { color: var(--pink); } .kpi:nth-child(2) b { color: var(--yellow); }
 .kpi:nth-child(3) b { color: var(--green); } .kpi:nth-child(4) b { color: var(--blue); }
 .ctitle { font-size: 1.08rem; font-weight: 700; letter-spacing: -.01em; margin: .1rem 0 .15rem; }
-.cnote { color: var(--muted); font-size: .88rem; margin: 0 0 .4rem; line-height: 1.45; }
+/* Two lines are always reserved for a chart's note, so cards side by side keep the same height */
+.cnote { color: var(--muted); font-size: .88rem; margin: 0 0 .4rem; line-height: 1.45; min-height: 2.9em; }
 [class*="st-key-chart_"], [class*="st-key-sec_"] { background: var(--card); border: 1px solid var(--line); border-radius: 22px;
   padding: 1.1rem 1.3rem 1rem; box-shadow: 0 20px 40px rgba(0, 0, 0, .22); animation: rise .55s ease-out backwards; }
 .cta { position: relative; overflow: hidden; text-align: center; margin: 2.4rem 0 .6rem; padding: 2.6rem 1.5rem 1.4rem; border-radius: 28px;
@@ -393,14 +397,20 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
 .sec-h small { color: var(--muted); font-size: .86rem; }
 .sec-h .opt { margin-left: auto; font-size: .75rem; font-weight: 700; letter-spacing: .08em; color: var(--muted);
   border: 1px solid var(--line); border-radius: 999px; padding: .15rem .6rem; }
-[class*="st-key-ex_"] { position: relative; height: 100%; padding: .9rem 1rem; border-radius: 18px; border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .035); transition: transform .15s ease, border-color .15s ease, background .15s ease; cursor: pointer; }
+/* Every card has the same height: an icon row, a one-line title, and a two-line description */
+[class*="st-key-ex_"] { position: relative; box-sizing: border-box; height: 138px; min-height: 138px; max-height: 138px; flex: 0 0 138px;
+  overflow: hidden; padding: .85rem 1rem; gap: 0 !important; justify-content: flex-start;
+  border-radius: 18px; border: 1px solid var(--line); background: rgba(255, 255, 255, .035); cursor: pointer;
+  transition: transform .15s ease, border-color .15s ease, background .15s ease; }
 [class*="st-key-ex_"]:hover { transform: translateY(-3px); border-color: rgba(237, 180, 240, .45); background: rgba(237, 180, 240, .06); }
-[class*="st-key-ex_"] .exi { font-size: 1.5rem; line-height: 1; }
-[class*="st-key-ex_"] .ext { font-weight: 700; margin: .45rem 0 .15rem; letter-spacing: -.01em; }
-[class*="st-key-ex_"] .exb { color: var(--muted); font-size: .82rem; line-height: 1.35; }
-[class*="st-key-ex_"] .exs { display: none; position: absolute; top: .7rem; right: .7rem; font-size: .7rem; font-weight: 700;
-  padding: .12rem .5rem; border-radius: 999px; background: var(--pink); color: #1C1C1E; }
+[class*="st-key-ex_"] .exr { display: flex; align-items: center; justify-content: space-between; height: 30px; }
+[class*="st-key-ex_"] .exi { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; font-size: 1.05rem;
+  line-height: 1; background: rgba(255, 255, 255, .06); }
+[class*="st-key-ex_"] .ext { font-weight: 700; margin: .5rem 0 .15rem; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[class*="st-key-ex_"] .exb { color: var(--muted); font-size: .82rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden; }
+[class*="st-key-ex_"] .exs { visibility: hidden; font-size: .68rem; font-weight: 700; padding: .12rem .5rem; border-radius: 999px;
+  background: var(--pink); color: #1C1C1E; }
 /* The whole card is the button: the real button is stretched invisibly over it */
 [class*="st-key-ex_"] [data-testid="stElementContainer"]:has(div.stButton) { position: static; }
 [class*="st-key-ex_"] div.stButton { position: absolute; inset: 0; z-index: 3; }
@@ -419,15 +429,30 @@ button[data-testid="stBaseButton-primaryFormSubmit"] p { font-weight: 700; }
   font-size: .82rem; color: #D4D4D8; }
 .recap span em { color: var(--muted); font-style: normal; margin-right: .3rem; }
 
+@media (max-width: 960px) {
+  .p1, .p3 { display: none; }
+  .sticker, .spinner { scale: .86; }
+}
 @media (max-width: 760px) {
   .how, .kpis { grid-template-columns: 1fr 1fr; }
   .hero { grid-template-columns: 1fr; min-height: 0; }
-  .art { height: 340px; }
-  .sticker, .spinner { scale: .78; }
-  .p1 { display: none; }
+  .art { height: 330px; max-width: 420px; margin: 0 auto; width: 100%; }
+  .sticker, .spinner { scale: .82; }
   .auth { padding-top: .5rem; }
   .slice { grid-template-columns: 110px 1fr; }
   .slice small { grid-column: 2; }
+}
+/* Phones: keep the top bar on one row instead of stacking every column */
+@media (max-width: 640px) {
+  .st-key-topbar { border-radius: 18px; padding: .4rem .5rem; }
+  .st-key-topbar [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .35rem !important; }
+  .st-key-topbar [data-testid="stColumn"] { width: auto !important; min-width: 0 !important; flex: 1 1 0 !important; }
+  .st-key-topbar [data-testid="stColumn"]:nth-child(1) { flex: 0 0 auto !important; }
+  .st-key-topbar [data-testid="stColumn"]:nth-child(4) { display: none; }
+  .st-key-topbar .brand b { display: none; }
+  .st-key-topbar div.stButton > button { padding: .25rem .5rem; }
+  .st-key-topbar div.stButton > button p { font-size: .8rem; white-space: nowrap; }
+  .how, .kpis { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -462,6 +487,8 @@ def show_value(column: str, value) -> str:
         return "Weekend" if int(value) else "Weekday"
     if column.endswith("_Duration"):
         return f"{float(value):,.0f} s"
+    if column == "VisitorType":
+        return str(value).replace("_Visitor", "")
     if isinstance(value, str):
         return value
     return f"{float(value):g}"
@@ -659,14 +686,15 @@ def rate_bars(rates: pd.DataFrame, column: str, highlight: str | None, label: st
     frame["focus"] = frame[column] == highlight if highlight is not None else True
     order = list(frame["name"])
     base = alt.Chart(frame).encode(
-        x=alt.X("name:N", sort=order, title=label, axis=alt.Axis(labelAngle=0)),
+        # Bars take a share of each band instead of a fixed width, so they never collide in a narrow card.
+        x=alt.X("name:N", sort=order, title=label, axis=alt.Axis(labelAngle=0, labelFontSize=alt.expr("width < 420 ? 9 : 12"), labelOverlap=False), scale=alt.Scale(paddingInner=0.28, paddingOuter=0.15)),
         y=alt.Y("rate:Q", title="Bought", axis=alt.Axis(format="%", tickCount=4)),
         tooltip=[alt.Tooltip("name:N", title=label), alt.Tooltip("rate:Q", title="Bought", format=".1%"),
                  alt.Tooltip("visits:Q", title="Visits", format=",")],
     )
-    bars = base.mark_bar(cornerRadiusTopLeft=7, cornerRadiusTopRight=7, size=30).encode(
+    bars = base.mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6).encode(
         color=alt.condition(alt.datum.focus, alt.value(color), alt.value(DIM)))
-    text = base.mark_text(dy=-9, fontSize=11, fontWeight=600).encode(
+    text = base.mark_text(dy=-8, fontSize=alt.expr("width < 420 ? 8 : 10.5"), fontWeight=600).encode(
         text=alt.Text("rate:Q", format=".0%"), color=alt.condition(alt.datum.focus, alt.value("#ECECEC"), alt.value("#8A8A93")))
     return bars + text
 
@@ -686,10 +714,10 @@ def top_bar(here: str) -> None:
     user = st.session_state["user"]
     with st.container(key="topbar"):
         brand, home, score, who, leave = st.columns([2.6, 1, 1.7, 2.3, 1.1], vertical_alignment="center")
-        brand.markdown('<div class="brand"><span>🛒</span>BuyerScore</div>', unsafe_allow_html=True)
+        brand.markdown('<div class="brand"><span>🛒</span><b>BuyerScore</b></div>', unsafe_allow_html=True)
         if home.button("Home", key="nav_here" if here == "home" else "nav_home", width="stretch"):
             st.switch_page(HOME)
-        if score.button("Calculate score", key="nav_here" if here == "score" else "nav_score", width="stretch"):
+        if score.button("Get score", key="nav_here" if here == "score" else "nav_score", width="stretch"):
             st.switch_page(SCORE)
         label = "Guest" if user is None else html.escape(user)
         who.markdown(f'<span class="who"><i></i>{label}</span>', unsafe_allow_html=True)
@@ -767,7 +795,7 @@ def home_page() -> None:
         '<text><textPath href="#ring" textLength="228" lengthAdjust="spacing">SCORE A VISIT • SEE WHY •</textPath></text></svg>'
         '<div class="core">🛒</div></div>'
         f'<div class="sticker s1"><span>🛍️</span><b>{SUMMARY["positive_rate_train"]:.1%}</b><small>of visits end in a purchase</small></div>'
-        f'<div class="sticker s2"><span>🎯</span><b>F1 {SUMMARY["full_model"]["test"]["f1"]:.2f}</b><small>best model on new visits</small></div>'
+        f'<div class="sticker s2"><span>🎯</span><b>{SUMMARY["full_model"]["test"]["f1"]:.2f}</b><small>F1 score of the best model on new visits</small></div>'
         f'<div class="sticker s3"><span>🗓️</span><b>November</b><small>holds {nov_share:.0%} of all buyers</small></div>'
         '<span class="pin p1">5 models</span><span class="pin p2">2 feature sets</span><span class="pin p3"><i></i>Live</span>'
         "</div></div>",
@@ -877,7 +905,7 @@ def score_page() -> None:
     )
     if picked:  # mark the loaded card
         st.markdown(f"<style>.st-key-ex_{picked} {{ border-color: var(--pink) !important; background: rgba(237,180,240,.09) !important;"
-                    f"box-shadow: 0 0 0 3px rgba(237,180,240,.12); }} .st-key-ex_{picked} .exs {{ display: inline-block; }}</style>",
+                    f"box-shadow: 0 0 0 3px rgba(237,180,240,.12); }} .st-key-ex_{picked} .exs {{ visibility: visible; }}</style>",
                     unsafe_allow_html=True)
 
     with section("examples", "✨", "Start from a shopper", "Click a card to fill the form. You can change anything afterwards."):
@@ -886,7 +914,7 @@ def score_page() -> None:
             for column, name in zip(st.columns(4), row):
                 icon, title, blurb, _ = PRESETS[name]
                 with column.container(key=f"ex_{name}"):
-                    st.markdown(f'<span class="exs">Loaded</span><div class="exi">{icon}</div><div class="ext">{title}</div>'
+                    st.markdown(f'<div class="exr"><span class="exi">{icon}</span><span class="exs">Loaded</span></div><div class="ext">{title}</div>'
                                 f'<div class="exb">{blurb}</div>', unsafe_allow_html=True)
                     st.button(f"Load {title}", key=f"load_{name}", on_click=pick, args=(name,), width="stretch")
         if not picked:
@@ -1012,17 +1040,23 @@ def result_page() -> None:
                 for name, moved in drivers
             ])
             frame["direction"] = frame["points"].map(lambda value: "Toward buying" if value > 0 else "Away from buying")
+            # Every value label sits right of its bar's far edge (or right of zero for red bars), so a label never
+            # runs into the answer names on the left. Room is added on the right for the longest label.
+            frame["label_at"] = frame["points"].clip(lower=0)
+            low, high = min(frame["points"].min(), 0), max(frame["points"].max(), 0)
+            span = (high - low) or 1
+            domain = [low - 0.04 * span, high + 0.22 * span]
             order = list(frame["answer"])
-            base = alt.Chart(frame).encode(y=alt.Y("answer:N", sort=order, title=None, axis=alt.Axis(labelLimit=220)))
+            base = alt.Chart(frame).encode(y=alt.Y("answer:N", sort=order, title=None, axis=alt.Axis(labelLimit=150)))
             bars = base.mark_bar(cornerRadius=6, height=22).encode(
-                x=alt.X("points:Q", title="Points of chance moved"),
-                color=alt.Color("direction:N", scale=alt.Scale(domain=["Toward buying", "Away from buying"], range=[GREEN, CORAL]), title=None),
+                x=alt.X("points:Q", title="Points of chance moved", scale=alt.Scale(domain=domain, nice=False)),
+                color=alt.Color("direction:N", scale=alt.Scale(domain=["Toward buying", "Away from buying"], range=[GREEN, CORAL]), legend=None),
                 tooltip=["answer:N", "detail:N", alt.Tooltip("points:Q", title="Points", format="+.1f")],
             )
             zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color="#6B6B75").encode(x="x:Q")
-            labels = base.mark_text(fontWeight=700, fontSize=12, dx=alt.expr("datum.points >= 0 ? 8 : -8"),
-                                    align=alt.expr("datum.points >= 0 ? 'left' : 'right'")).encode(
-                x="points:Q", text=alt.Text("points:Q", format="+.1f"), color=alt.value("#ECECEC"))
+            labels = base.mark_text(fontWeight=700, fontSize=12, dx=7, align="left").encode(
+                x="label_at:Q", text=alt.Text("points:Q", format="+.1f"),
+                color=alt.condition("datum.points >= 0", alt.value("#8BE8BC"), alt.value("#F7A38E")))
             show_chart(bars + zero + labels, 60 + 44 * len(frame))
         else:
             st.markdown('<div class="hint">Every answer matches a typical visit, so no single answer moves the score.</div>',
@@ -1071,7 +1105,7 @@ def result_page() -> None:
                 unsafe_allow_html=True)
 
     edit, again, home = st.columns(3)
-    if edit.button("✏️  Edit this visit", key="cta_edit", type="primary", width="stretch"):
+    if edit.button("✏️  Edit this visit", key="r_edit", type="primary", width="stretch"):
         st.switch_page(SCORE)
     if again.button("🔁  Try another shopper", key="r_again", width="stretch"):
         st.switch_page(SCORE)
